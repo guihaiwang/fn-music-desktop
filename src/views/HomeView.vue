@@ -3,6 +3,7 @@ import { computed } from "vue"
 import { useRoute } from "vue-router"
 import Aside from "../components/aside.vue"
 import Play from "../components/play.vue"
+import Top from "../components/top.vue"
 
 const route = useRoute()
 const containerClass = computed(() => {
@@ -26,7 +27,9 @@ const containerClass = computed(() => {
   <div class="container" :class="containerClass">
     <Aside />
     <div class="main">
-      <div class="top" :class="{ 'hidden': route.name == 'home-settings' }">1</div>
+      <div class="top" :class="{ 'hidden': route.name == 'home-settings' }">
+        <Top />
+      </div>
       <div class="main-content">
         <router-view />
       </div>
@@ -202,6 +205,9 @@ const containerClass = computed(() => {
 
     .main-content {
       flex: 1 1 auto;
+      /* flex 列子项默认 min-height:auto 会被内容撑开，导致内部 Scrollbar(height:100%)
+         拿不到受限高度而无法滚动；必须允许收缩到 0 */
+      min-height: 0;
     }
 
     .play {

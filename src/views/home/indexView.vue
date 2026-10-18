@@ -1,11 +1,302 @@
 <template>
-    <div>
-        IndexView.vue
+    <div class="index-view">
+        <Scrollbar>
+            <div class="index-content">
+                <!-- 首页入口 4 卡：漫游（图片）+ 收藏/最近播放/最近添加（WebGL） -->
+                <section class="entries">
+                    <div class="entry-cell">
+                        <RoamCard label="漫游" :play-pending="roamPending" @play="onPlayRoam" />
+                    </div>
+                    <div class="entry-cell">
+                        <EntryCard label="收藏" variant="favorites" @open="goFavorites"
+                            @play="onPlayEntry('favorites')" />
+                    </div>
+                    <div class="entry-cell">
+                        <EntryCard label="最近播放" variant="recent" @open="goRecent" @play="onPlayEntry('recent')" />
+                    </div>
+                    <div class="entry-cell">
+                        <EntryCard label="最近添加" variant="recentlyAdded" @open="goRecentlyAdded"
+                            @play="onPlayEntry('recentlyAdded')" />
+                    </div>
+                </section>
+
+                <section class="block">
+                    <h2 class="block-title">最近播放</h2>
+                    <HomeTrackList v-if="recentTracks.length" :tracks="recentTracks" @play="onTrackPlay"
+                        @menu="onTrackMenu" />
+                    <div v-else class="block-empty">{{ loading.recent ? "加载中…" : "暂无内容" }}</div>
+                </section>
+                <section class="block">
+                    <h2 class="block-title">最近添加专辑</h2>
+                    <HomeMediaScroller v-if="albumItems.length" :items="albumItems" @open="onAlbumOpen"
+                        @play="onMediaPlay(albums, $event)" />
+                    <div v-else class="block-empty">{{ loading.albums ? "加载中…" : "暂无内容" }}</div>
+                </section>
+                <section class="block">
+                    <h2 class="block-title">最近添加歌曲</h2>
+                    <HomeTrackList v-if="addedTracks.length" :tracks="addedTracks" @play="onTrackPlay"
+                        @menu="onTrackMenu" />
+                    <div v-else class="block-empty">{{ loading.added ? "加载中…" : "暂无内容" }}</div>
+                </section>
+                <section class="block">
+                    <h2 class="block-title">歌单</h2>
+                    <HomeMediaScroller v-if="playlistItems.length" :items="playlistItems" @open="onPlaylistOpen"
+                        @play="onMediaPlay(playlists, $event)" />
+                    <div v-else class="block-empty">{{ loading.playlists ? "加载中…" : "暂无内容" }}</div>
+                </section>
+            </div>
+        </Scrollbar>
     </div>
 </template>
 
 <script setup lang="ts">
+/**
+ * 首页 —— 复刻原版首页（chunk 8a84e406...-DP1498bO.js 的 nt 组件）：
+ * - 顶部 4 卡入口区：漫游（原版 Ge，图片卡）+ 收藏/最近播放/最近添加
+ *   （原版 J，WebGL MeshGradient 背景，shader 拔取见 components/meshGradient.vue）
+ * - 点击导航对齐原版：收藏->/favorites、最近播放->/recent、最近添加->/library
+ * - 数据（对齐原版 Ne overview 查询 + 用户指定接口）：
+ *   最近播放 /play-history/list?page=1&size=12
+ *   最近添加歌曲 /track/list?page=1&size=12&sort=createdAt,desc
+ *   最近添加专辑 /album/list?page=1&size=12&sort=newTrackAddedAt,desc
+ *   歌单 /playlist/list + /playlist/batch-detail 补曲目数（原版同款两段式）
+ */
+import { computed, onMounted, reactive, ref } from "vue"
+import { useRouter } from "vue-router"
+import RoamCard from "../../components/roamCard.vue"
+import EntryCard from "../../components/entryCard.vue"
+import Scrollbar from "../../components/Scrollbar.vue"
+import HomeTrackList from "../../components/homeTrackList.vue"
+import HomeMediaScroller from "../../components/homeMediaScroller.vue"
+import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
+import { albumApi, playHistoryApi, playlistApi, trackApi } from "../../api/music"
+import type { Album, Playlist, Track } from "../../api/models"
 
+const PAGE_SIZE = 12
+
+const router = useRouter()
+
+const roamPending = ref(false)
+
+function goFavorites() {
+    router.push({ name: "home-favorites" })
+}
+
+function goRecent() {
+    router.push({ name: "home-recent" })
+}
+
+function goRecentlyAdded() {
+    // 原版跳 /library 并带 createdAt desc 排序，入库页按同名入口处理
+    router.push({ name: "home-library" })
+}
+
+/** 漫游播放：原版 startRoamPlayback（roamStart API），待播放器 store 建立后接入 */
+function onPlayRoam() {
+    if (roamPending.value) return
+    roamPending.value = true
+    console.info("[home] roam playback pending player store")
+    window.setTimeout(() => {
+        roamPending.value = false
+    }, 600)
+}
+
+type EntryKey = "favorites" | "recent" | "recentlyAdded"
+
+/** 入口卡播放：原版分别播收藏全部/最近播放/最近添加曲目，待播放器接入 */
+function onPlayEntry(_key: EntryKey) {
+    console.info(`[home] play entry ${_key} pending player store`)
+}
+
+/* ==================== 首页数据 ==================== */
+
+const recentTracks = ref<Track[]>([])
+const addedTracks = ref<Track[]>([])
+const albums = ref<Album[]>([])
+const playlists = ref<Playlist[]>([])
+
+const loading = reactive({ recent: true, added: true, albums: true, playlists: true })
+
+const albumItems = computed<HomeMediaItem[]>(() =>
+    albums.value.map((a) => ({
+        id: a.guid,
+        title: a.name,
+        meta:
+            (a.artists ?? []).map((x) => x.name).filter(Boolean).join(" / ") ||
+            (a.trackCount != null ? `${a.trackCount} 首` : "专辑"),
+        coverId: a.coverId,
+    })),
+)
+
+const playlistItems = computed<HomeMediaItem[]>(() =>
+    playlists.value.map((p) => ({
+        id: p.guid,
+        title: p.name,
+        meta: p.trackCount != null ? `${p.trackCount} 首` : "歌单",
+        coverId: p.coverId,
+    })),
+)
+
+async function loadRecentTracks() {
+    try {
+        const resp = await playHistoryApi.list({ page: 1, size: PAGE_SIZE })
+        recentTracks.value = resp?.list ?? []
+    } catch (e) {
+        console.error("[home] load recent tracks failed:", e)
+    } finally {
+        loading.recent = false
+    }
+}
+
+async function loadAddedTracks() {
+    try {
+        const resp = await trackApi.list({
+            page: 1,
+            size: PAGE_SIZE,
+            sort: { field: "createdAt", order: "desc" },
+        })
+        addedTracks.value = resp?.list ?? []
+    } catch (e) {
+        console.error("[home] load added tracks failed:", e)
+    } finally {
+        loading.added = false
+    }
+}
+
+async function loadAlbums() {
+    try {
+        const resp = await albumApi.list({
+            page: 1,
+            size: PAGE_SIZE,
+            sort: { field: "newTrackAddedAt", order: "desc" },
+        })
+        albums.value = resp?.list ?? []
+    } catch (e) {
+        console.error("[home] load albums failed:", e)
+    } finally {
+        loading.albums = false
+    }
+}
+
+async function loadPlaylists() {
+    try {
+        const { list } = await playlistApi.list()
+        const top = list.slice(0, PAGE_SIZE)
+        // 原版两段式：列表 + batch-detail 批量补曲目数（补充失败不阻塞展示）
+        if (top.length) {
+            try {
+                const counts = await playlistApi.batchDetail({
+                    guids: top.map((p) => p.guid).join(","),
+                })
+                const map = new Map((counts?.list ?? []).map((c) => [c.guid, c.trackCount]))
+                for (const p of top) {
+                    if (p.trackCount == null) p.trackCount = map.get(p.guid)
+                }
+            } catch (e) {
+                console.error("[home] load playlist track counts failed:", e)
+            }
+        }
+        playlists.value = top
+    } catch (e) {
+        console.error("[home] load playlists failed:", e)
+    } finally {
+        loading.playlists = false
+    }
+}
+
+onMounted(() => {
+    void loadRecentTracks()
+    void loadAddedTracks()
+    void loadAlbums()
+    void loadPlaylists()
+})
+
+/* ==================== 数据区交互（播放类动作待播放器 store 接入） ==================== */
+
+function onTrackPlay(track: Track) {
+    console.info(`[home] play track: ${track.title} (${track.guid})`)
+}
+
+function onTrackMenu(payload: { action: string; track: Track }) {
+    console.info(`[home] track menu action: ${payload.action}`, payload.track)
+}
+
+function onAlbumOpen(item: HomeMediaItem) {
+    // 原版跳 /albums?albumId=xxx&from=home
+    console.info(`[home] open album: ${item.title} (${item.id})`)
+}
+
+function onPlaylistOpen(item: HomeMediaItem) {
+    // 原版跳 /playlists/$playlistId
+    console.info(`[home] open playlist: ${item.title} (${item.id})`)
+}
+
+function onMediaPlay(source: (Album | Playlist)[], item: HomeMediaItem) {
+    console.info(`[home] play media: ${item.title}`, source.find((s) => s.guid === item.id))
+}
 </script>
 
-<style lang="scss" scoped></style>
+<style scoped>
+.index-view {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+.index-content {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+    padding: 12px 40px 40px;
+}
+
+/* 原版 4 卡 grid：grid-cols-4 gap-4 pt-3 */
+.entries {
+    position: relative;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    padding-top: 12px;
+}
+
+/* 原版 $：比例撑高容器（背景图 1080x968 比例），卡片 absolute 铺满。
+   container-type 使卡片内部（glyph/黑胶等）可用 cqw 随宽度等比缩放 */
+.entry-cell {
+    position: relative;
+    container-type: inline-size;
+    min-height: 0;
+    min-width: 0;
+    padding-top: 89.5522388%;
+
+    >* {
+        position: absolute;
+        inset: 0;
+    }
+}
+
+.block {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.block-title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 28px;
+    color: #fff;
+}
+
+.block-empty {
+    display: flex;
+    min-height: 180px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.4);
+}
+</style>
