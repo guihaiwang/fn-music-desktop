@@ -577,14 +577,14 @@ onBeforeUnmount(() => {
 }
 
 .add-playlist__input.is-invalid {
-    border-color: #ff6568;
+    border-color: var(--ds-danger);
 }
 
 .add-playlist__error {
     height: 18px;
     margin-top: 6px;
     font-size: 12px;
-    color: #ff6568;
+    color: var(--ds-danger);
     opacity: 0;
     transition: opacity 0.15s;
 }
@@ -631,12 +631,12 @@ onBeforeUnmount(() => {
 
 /* 品牌红（对齐原版确定按钮） */
 .btn--primary {
-    background: #f62c55;
+    background: var(--ds-accent-red);
     color: #fff;
 }
 
 .btn--primary:hover:not(:disabled) {
-    background: #e0264c;
+    background: var(--ds-accent-red-hover);
 }
 
 .btn:not(:disabled):active {

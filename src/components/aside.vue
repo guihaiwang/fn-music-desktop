@@ -15,8 +15,8 @@
         </div>
         <Scrollbar class="aside-scroll">
             <div class="menus">
-                <div class="menu-item" :class="{ 'active': menu.path === $route.name }" v-for="menu in menus"
-                    :title="menu.title" :key="menu.path" @click="handleClick(menu.path)">
+                <div class="menu-item" :class="{ 'active': $route.name?.toString().startsWith(menu.path) }"
+                    v-for="menu in menus" :title="menu.title" :key="menu.path" @click="handleClick(menu.path)">
                     <span v-html="menu.icon" class="icon"></span>
                     <Transition name="aside">
                         <span v-show="!isCollapsed">{{ menu.title }}</span>
@@ -87,7 +87,7 @@ import LibraryIcon from '../assets/iconfont/library.svg?raw'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { logout } from '../api/auth'
-import { fetchCoverUrl, playlistApi } from '../api/music'
+import { fetchCoverUrl, getCachedPlaylists, playlistApi } from '../api/music'
 import type { Playlist } from '../api/models'
 import { message } from './message/message'
 import DropdownMenu, { type DropdownItem } from './DropdownMenu.vue'
@@ -116,8 +116,10 @@ async function loadPlaylists() {
     if (playlistsLoading.value) return
     playlistsLoading.value = true
     try {
-        const resp = await playlistApi.list()
-        playlists.value = resp.list
+        // 走全局歌单缓存：登录后此处首次拉取写入缓存（供菜单「添加到歌单」子菜单等共享），
+        // 已有数据时强制刷新以反映新建/删除
+        const list = await getCachedPlaylists(playlists.value.length > 0)
+        playlists.value = list
     } catch (e) {
         message.error(e instanceof Error ? e.message : '加载歌单列表失败')
     } finally {

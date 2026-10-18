@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: #f62c55;
+  background: var(--ds-accent-red);
   box-shadow: 0 0 0 3px #141416;
 }
 
@@ -191,22 +191,22 @@ onBeforeUnmount(() => {
 
 /* 取消：暗底红边（对齐原版危险确认框） */
 .cbtn--cancel {
-  border: 1px solid #f62c55;
-  background: rgba(246, 44, 85, 0.06);
+  border: 1px solid var(--ds-accent-red);
+  background: color-mix(in srgb, var(--ds-accent-red) 6%, transparent);
   color: rgba(255, 255, 255, 0.92);
 }
 
 .cbtn--cancel:hover:not(:disabled) {
-  background: rgba(246, 44, 85, 0.14);
+  background: color-mix(in srgb, var(--ds-accent-red) 14%, transparent);
 }
 
 .cbtn--danger {
   border: 0;
-  background: #f62c55;
+  background: var(--ds-accent-red);
   color: #fff;
 }
 
 .cbtn--danger:hover:not(:disabled) {
-  background: #e0264c;
+  background: var(--ds-accent-red-hover);
 }
 </style>

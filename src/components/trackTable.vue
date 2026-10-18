@@ -1,0 +1,715 @@
+<script setup lang="ts">
+/**
+ * 歌曲表格（公共组件）—— 搜索页「歌曲」tab 与收藏页共用。
+ *
+ * 能力：
+ * - 普通模式：编号 hover 播放、行尾「收藏 + 更多菜单」、右键菜单事件
+ * - 批量模式：表头全选圈 + 行选择圈、常显收藏列、表头「全部 N 首」
+ * - 骨架屏 / 空态；封面自动加载（走 fetchCoverUrl 缓存）
+ * - **虚拟滚动**：表格区内部滚动，仅渲染可视窗口内的行（行高固定 64px，上下各 overscan 6 行）；
+ *   选中状态存于 guid 集合，滚动不影响多选
+ * - **行尾「更多」菜单为全表单例**：命令式在按钮位置弹出，避免每行渲染一个菜单组件
+ *
+ * 收藏语义（favoriteMode）：
+ * - 'toggle'（默认，搜索页）：♥ 图标随收藏状态切换，点击 emit toggle-favorite
+ * - 'unfavorite'（收藏页）：列表均为已收藏，图标统一为「取消收藏」（描边心），点击 emit unfavorite
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Scrollbar from './Scrollbar.vue'
+import DropdownMenu from './DropdownMenu.vue'
+import type { DropdownItem } from './DropdownMenu.vue'
+import { fetchCoverUrl, getCachedPlaylists, COVER_SIZE } from '../api/music'
+import type { EntityRef, Playlist, Track } from '../api/models'
+import { buildTrackMenuItems } from '../utils/trackMenu'
+
+import Play from '../assets/iconfont/play.svg?raw'
+import Favorite from '../assets/iconfont/favorite.svg?raw'
+import Unfavorite from '../assets/iconfont/unfavorite.svg?raw'
+import More from '../assets/iconfont/more.svg?raw'
+import DefaultSongIcon from '../assets/iconfont/defaultSong.svg?raw'
+
+const props = withDefaults(
+    defineProps<{
+        tracks: Track[]
+        loading?: boolean
+        selectionMode?: boolean
+        selectedIds?: Set<string>
+        /** 批量模式表头「全部 N 首」的数量 */
+        total?: number | null
+        favoriteMode?: 'toggle' | 'unfavorite'
+        /** 普通模式也常显「收藏」列（原版音乐库表头：收藏列常驻） */
+        showFavoriteColumn?: boolean
+        emptyText?: string
+        skeletonCount?: number
+    }>(),
+    {
+        loading: false,
+        selectionMode: false,
+        selectedIds: () => new Set<string>(),
+        total: null,
+        favoriteMode: 'toggle',
+        showFavoriteColumn: false,
+        emptyText: '暂无内容',
+        skeletonCount: 10,
+    },
+)
+
+const emit = defineEmits<{
+    play: [track: Track]
+    'toggle-favorite': [track: Track]
+    unfavorite: [track: Track]
+    'toggle-select': [guid: string]
+    'toggle-select-all': []
+    'context-menu': [event: MouseEvent, track: Track]
+    'menu-select': [item: DropdownItem, track: Track]
+}>()
+
+const allSelected = computed(
+    () => props.tracks.length > 0 && props.tracks.every((t) => props.selectedIds.has(t.guid)),
+)
+
+/* ==================== 虚拟滚动 ==================== */
+
+const ROW_H = 64
+const OVERSCAN = 6
+
+const scrollbarRef = ref<InstanceType<typeof Scrollbar> | null>(null)
+const bodyScrollTop = ref(0)
+const viewportH = ref(600)
+let ro: ResizeObserver | null = null
+
+function refreshViewport() {
+    const el = scrollbarRef.value?.$el as HTMLElement | undefined
+    if (el) viewportH.value = el.clientHeight || 600
+}
+
+onMounted(() => {
+    refreshViewport()
+    const el = scrollbarRef.value?.$el as HTMLElement | undefined
+    if (el && typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(refreshViewport)
+        ro.observe(el)
+    }
+})
+
+onBeforeUnmount(() => {
+    ro?.disconnect()
+    ro = null
+})
+
+function onBodyScroll(payload: { scrollTop: number }) {
+    bodyScrollTop.value = payload.scrollTop
+}
+
+const startIndex = computed(() => Math.max(0, Math.floor(bodyScrollTop.value / ROW_H) - OVERSCAN))
+const endIndex = computed(() =>
+    Math.min(props.tracks.length, Math.ceil((bodyScrollTop.value + viewportH.value) / ROW_H) + OVERSCAN),
+)
+
+const windowItems = computed(() => {
+    const rows: { track: Track; index: number; top: number }[] = []
+    for (let i = startIndex.value; i < endIndex.value; i++) {
+        const track = props.tracks[i]
+        if (track) rows.push({ track, index: i, top: i * ROW_H })
+    }
+    return rows
+})
+
+/** 数据/筛选变化时回到顶部 */
+watch(
+    () => props.tracks,
+    () => {
+        bodyScrollTop.value = 0
+        void nextTick(() => scrollbarRef.value?.setScrollTop(0))
+    },
+    { deep: false },
+)
+
+/* ==================== 行尾「更多」菜单（全表单例） ==================== */
+
+const playlists = ref<Playlist[]>([])
+
+async function loadPlaylists() {
+    try {
+        playlists.value = await getCachedPlaylists()
+    } catch (e) {
+        console.error('[track-table] load playlists failed:', e)
+    }
+}
+
+function menuItemsFor(track: Track): DropdownItem[] {
+    return buildTrackMenuItems(track, playlists.value)
+}
+
+const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
+const rowMenuTrack = ref<Track | null>(null)
+const rowMenuItems = computed<DropdownItem[]>(() =>
+    rowMenuTrack.value ? menuItemsFor(rowMenuTrack.value) : [],
+)
+
+async function openRowMenu(e: MouseEvent, track: Track) {
+    e.stopPropagation()
+    rowMenuTrack.value = track
+    await nextTick()
+    const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+    if (!rect) return
+    rowMenuRef.value?.openAt(rect.right, rect.bottom + 4, 'right')
+}
+
+function onRowMenuSelect(item: DropdownItem) {
+    if (rowMenuTrack.value) emit('menu-select', item, rowMenuTrack.value)
+}
+
+/* ==================== 收藏按钮 ==================== */
+
+function onFavClick(track: Track) {
+    if (props.favoriteMode === 'unfavorite') {
+        emit('unfavorite', track)
+        return
+    }
+    emit('toggle-favorite', track)
+}
+
+/* ==================== 封面 ==================== */
+
+const covers = ref<Record<string, string>>({})
+
+function loadCovers() {
+    for (const t of props.tracks) {
+        if (covers.value[t.guid]) continue
+        const coverId = t.coverId || t.album?.coverId
+        if (!coverId) continue
+        void fetchCoverUrl(coverId, COVER_SIZE.Small).then((url) => {
+            if (url) covers.value[t.guid] = url
+        })
+    }
+}
+
+watch(() => props.tracks, loadCovers, { immediate: true, deep: false })
+
+/* ==================== 格式化 ==================== */
+
+function fmtArtists(artists?: EntityRef[]): string {
+    const names = (artists ?? []).map((a) => a.name).filter(Boolean)
+    return names.length ? names.join(' / ') : '未知歌手'
+}
+
+function fmtDuration(ms: number): string {
+    const total = Math.max(0, Math.round(ms / 1000))
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+function fmtSize(t: Track): string {
+    const bytes = t.audioSpec?.size
+    if (bytes == null || bytes <= 0) return '-'
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function fmtFormat(t: Track): string {
+    const format = t.audioSpec?.format
+    return format ? format.toUpperCase() : '-'
+}
+</script>
+
+<template>
+    <div class="track-table">
+        <div class="track-head"
+            :class="{ 'is-select-mode': selectionMode, 'has-fav-col': !selectionMode && showFavoriteColumn }">
+            <template v-if="selectionMode">
+                <span class="col-index">
+                    <button type="button" class="select-circle" :class="{ 'is-selected': allSelected }"
+                        :aria-label="allSelected ? '取消全选' : '全选'" tabindex="-1" @click.stop="emit('toggle-select-all')">
+                        <svg v-if="allSelected" viewBox="0 0 24 24" width="10" height="10" fill="none"
+                            stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
+                            aria-hidden="true">
+                            <path d="M4 12.5l5 5L20 6.5" />
+                        </svg>
+                    </button>
+                </span>
+                <span class="col-song">全部 {{ total ?? 0 }} 首</span>
+                <span class="col-album">专辑</span>
+                <span class="col-fav">收藏</span>
+                <span class="col-duration">时长</span>
+                <span class="col-size">大小</span>
+                <span class="col-format">格式</span>
+            </template>
+            <template v-else>
+                <span class="col-index">#</span>
+                <span class="col-song">歌曲</span>
+                <span class="col-album">专辑</span>
+                <span v-if="showFavoriteColumn" class="col-fav">收藏</span>
+                <span class="col-duration">时长</span>
+                <span class="col-size">大小</span>
+                <span class="col-format">格式</span>
+                <span class="col-actions"></span>
+            </template>
+        </div>
+
+        <!-- 表格体：内部滚动 + 虚拟窗口渲染 -->
+        <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll">
+            <template v-if="loading">
+                <div v-for="i in skeletonCount" :key="`sk-${i}`" class="track-row track-row--skeleton"
+                    aria-hidden="true">
+                    <span class="sk sk-index skeleton-shimmer"></span>
+                    <span class="col-song">
+                        <span class="sk sk-song-cover skeleton-shimmer"></span>
+                        <span class="sk-lines">
+                            <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 34%"></span>
+                        </span>
+                    </span>
+                    <span class="sk sk-line skeleton-shimmer" style="width: 68%"></span>
+                    <span class="sk sk-line skeleton-shimmer" style="width: 55%"></span>
+                    <span class="sk sk-line skeleton-shimmer" style="width: 62%"></span>
+                    <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
+                    <span class="col-actions"><span class="sk sk-cover skeleton-shimmer"></span></span>
+                </div>
+            </template>
+            <div v-else-if="tracks.length === 0" class="block-empty">{{ emptyText }}</div>
+            <div v-else class="track-body-virtual" :style="{ height: `${tracks.length * ROW_H}px` }">
+                <div v-for="item in windowItems" :key="item.track.guid" class="track-row-slot"
+                    :style="{ transform: `translateY(${item.top}px)` }">
+                    <div class="track-row" :class="{
+                        'is-select-mode': selectionMode,
+                        'has-fav-col': !selectionMode && showFavoriteColumn,
+                        'is-selected': selectionMode && selectedIds.has(item.track.guid),
+                    }" @click="selectionMode ? emit('toggle-select', item.track.guid) : emit('play', item.track)"
+                        @contextmenu.prevent="emit('context-menu', $event, item.track)">
+                        <span class="col-index">
+                            <template v-if="selectionMode">
+                                <button type="button" class="select-circle"
+                                    :class="{ 'is-selected': selectedIds.has(item.track.guid) }"
+                                    :aria-label="selectedIds.has(item.track.guid) ? '取消选择' : '选择'" tabindex="-1"
+                                    @click.stop="emit('toggle-select', item.track.guid)">
+                                    <svg v-if="selectedIds.has(item.track.guid)" viewBox="0 0 24 24" width="10"
+                                        height="10" fill="none" stroke="currentColor" stroke-width="3"
+                                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M4 12.5l5 5L20 6.5" />
+                                    </svg>
+                                </button>
+                            </template>
+                            <template v-else>
+                                <span class="index-num">{{ String(item.index + 1).padStart(2, '0') }}</span>
+                                <button type="button" class="index-play" aria-label="播放" tabindex="-1"
+                                    @click.stop="emit('play', item.track)">
+                                    <span v-html="Play"></span>
+                                </button>
+                            </template>
+                        </span>
+                        <span class="col-song">
+                            <span class="song-cover">
+                                <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt=""
+                                    draggable="false" />
+                                <span v-else class="song-cover-fallback" v-html="DefaultSongIcon"></span>
+                            </span>
+                            <span class="song-meta">
+                                <span class="song-title">{{ item.track.title }}</span>
+                                <span class="song-artists">{{ fmtArtists(item.track.artists) }}</span>
+                            </span>
+                        </span>
+                        <span class="col-album">{{ item.track.album?.name || '-' }}</span>
+                        <span v-if="selectionMode || showFavoriteColumn" class="col-fav">
+                            <button type="button" class="fav-button"
+                                :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
+                                :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
+                                tabindex="-1" @click.stop="onFavClick(item.track)">
+                                <span
+                                    v-html="favoriteMode === 'unfavorite' ? Unfavorite : item.track.isFavorite ? Favorite : Unfavorite"></span>
+                            </button>
+                        </span>
+                        <span class="col-duration">{{ fmtDuration(item.track.duration) }}</span>
+                        <span class="col-size">{{ fmtSize(item.track) }}</span>
+                        <span class="col-format">{{ fmtFormat(item.track) }}</span>
+                        <span v-if="!selectionMode" class="col-actions">
+                            <span class="track-actions" @click.stop>
+                                <button type="button" class="track-action-fav"
+                                    :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
+                                    :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
+                                    tabindex="-1" @click.stop="onFavClick(item.track)">
+                                    <span
+                                        v-html="favoriteMode === 'unfavorite' ? Unfavorite : item.track.isFavorite ? Favorite : Unfavorite"></span>
+                                </button>
+                                <!-- 更多：命令式菜单（全表单例，避免每行一个菜单组件） -->
+                                <span class="track-action-more" role="button" aria-label="更多操作" tabindex="-1"
+                                    @click.stop="openRowMenu($event, item.track)" v-html="More"></span>
+                            </span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </Scrollbar>
+
+        <!-- 行尾「更多」菜单（全表单例） -->
+        <DropdownMenu ref="rowMenuRef" :items="rowMenuItems" placement="bottom-end" :min-width="180"
+            @select="onRowMenuSelect" @before-open="loadPlaylists" />
+    </div>
+</template>
+
+<style scoped>
+.track-table {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+}
+
+.track-head,
+.track-row {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 72px 88px 72px 84px;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+}
+
+.track-head.is-select-mode,
+.track-row.is-select-mode {
+    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 48px 72px 88px 72px;
+}
+
+/* 普通模式 + 常显收藏列（含行尾操作列） */
+.track-head.has-fav-col,
+.track-row.has-fav-col {
+    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 48px 72px 88px 72px 84px;
+}
+
+.track-head {
+    flex: none;
+    height: 40px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.track-head.is-select-mode .col-song {
+    color: rgba(255, 255, 255, 0.6);
+}
+
+/* 表格体：内部滚动容器（flex 填充剩余高度） */
+.track-body {
+    flex: 1;
+    min-height: 0;
+}
+
+.track-body-virtual {
+    position: relative;
+}
+
+/* 虚拟行槽：绝对定位 + translateY，宽随表格 */
+.track-row-slot {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 64px;
+}
+
+.track-row {
+    height: 64px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+.track-row:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.track-row--skeleton {
+    cursor: default;
+}
+
+.col-index {
+    position: relative;
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    font-variant-numeric: tabular-nums;
+}
+
+/* hover 行：编号隐去，浮现播放图标（白色，无 hover 效果） */
+.index-play {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s;
+}
+
+.index-play :deep(svg) {
+    width: 14px;
+    height: 14px;
+}
+
+.track-row:hover .index-num {
+    visibility: hidden;
+}
+
+.track-row:hover .index-play {
+    opacity: 1;
+}
+
+.col-song {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+}
+
+.song-cover {
+    display: flex;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.song-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.song-cover-fallback {
+    display: inline-flex;
+    font-size: 18px;
+    color: rgba(255, 255, 255, 0.35);
+}
+
+.song-cover-fallback :deep(svg) {
+    width: 18px;
+    height: 18px;
+}
+
+.song-meta {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.song-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.song-artists {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.col-album,
+.col-duration,
+.col-size,
+.col-format {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.6);
+    font-variant-numeric: tabular-nums;
+}
+
+.col-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* ==================== 行尾操作区（收藏 + 更多） ==================== */
+
+.track-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.15s;
+}
+
+.track-row:hover .track-actions,
+.track-actions:focus-within {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.track-action-fav,
+.track-action-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    cursor: pointer;
+    transition: color 0.15s, background-color 0.15s, transform 0.12s;
+}
+
+/* 收藏钮：未收藏 = 跟随当前位置字体色；已收藏 = 主题色（见 .is-fav） */
+.track-action-fav {
+    color: inherit;
+}
+
+.track-action-fav :deep(svg),
+.track-action-more :deep(svg) {
+    width: 16px;
+    height: 16px;
+}
+
+.track-action-fav:active,
+.track-action-more:active {
+    transform: scale(0.92);
+}
+
+/* 已收藏：主题色实心 */
+.track-action-fav.is-fav {
+    color: var(--ds-accent-red);
+}
+
+.track-action-fav.is-fav:hover {
+    color: var(--ds-accent-red-bright);
+}
+
+/* 更多：白色图标（透明底） */
+.track-action-more {
+    width: 26px;
+    height: 26px;
+    color: #fff;
+}
+
+/* ==================== 批量选择模式 ==================== */
+
+.select-circle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0.4);
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.select-circle:hover {
+    border-color: rgba(255, 255, 255, 0.75);
+}
+
+.select-circle.is-selected {
+    border-color: var(--ds-accent-red);
+    background: var(--ds-accent-red);
+}
+
+.select-circle :deep(svg) {
+    width: 10px;
+    height: 10px;
+}
+
+/* 批量模式收藏列（常显 ♥） */
+.col-fav {
+    display: flex;
+    justify-content: center;
+}
+
+.fav-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    transition: color 0.15s, transform 0.12s;
+}
+
+.fav-button :deep(svg) {
+    width: 16px;
+    height: 16px;
+}
+
+.fav-button:active {
+    transform: scale(0.92);
+}
+
+.fav-button.is-fav {
+    color: var(--ds-accent-red);
+}
+
+.fav-button.is-fav:hover {
+    color: var(--ds-accent-red-bright);
+}
+
+/* ==================== 骨架屏 ==================== */
+
+.sk {
+    display: block;
+    flex-shrink: 0;
+    border-radius: 8px;
+}
+
+.sk-line {
+    height: 12px;
+}
+
+.sk-lines {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.sk-index {
+    width: 24px;
+    height: 14px;
+}
+
+.sk-song-cover {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+}
+
+.sk-cover {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+}
+
+.block-empty {
+    display: flex;
+    min-height: 180px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.4);
+}
+</style>

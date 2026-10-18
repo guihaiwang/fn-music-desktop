@@ -33,6 +33,8 @@ export interface DropdownItem {
   disabled?: boolean;
   /** 在该项上方渲染分割线 */
   divider?: boolean;
+  /** 子菜单（hover 展开，选择子项时以子项触发 select） */
+  children?: DropdownItem[];
 }
 
 const props = withDefaults(
@@ -75,10 +77,60 @@ const emit = defineEmits<{
 const triggerRef = ref<HTMLElement | null>(null);
 const popupRef = ref<HTMLElement | null>(null);
 
+/** 当前展开子菜单的 item key（hover 展开，离开延迟关闭） */
+const activeSubmenuKey = ref<string | null>(null);
+let submenuTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** 子菜单弹出方向：靠近窗口右缘翻转到左侧、父项在下半屏时向上展开 */
+const submenuFlipX = ref(false);
+const submenuFlipY = ref(false);
+
+const SUBMENU_W = 182; // 子菜单宽度（168 min-width + padding/边框）
+const EDGE_GAP = 8;
+
+function openSubmenu(key: string, e?: MouseEvent) {
+  if (submenuTimer) clearTimeout(submenuTimer);
+  submenuTimer = null;
+  // 主项 mouseenter 时按位置计算翻转向；子菜单内 mouseenter（不传 e）保持现有方向
+  const el = e?.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+  if (el) {
+    const rect = el.getBoundingClientRect();
+    submenuFlipX.value = rect.right + 6 + SUBMENU_W > window.innerWidth - EDGE_GAP;
+    submenuFlipY.value = rect.top > window.innerHeight / 2;
+  }
+  activeSubmenuKey.value = key;
+}
+
+function scheduleCloseSubmenu() {
+  if (submenuTimer) clearTimeout(submenuTimer);
+  submenuTimer = setTimeout(() => {
+    activeSubmenuKey.value = null;
+    submenuTimer = null;
+  }, 150);
+}
+
+function closeSubmenu() {
+  if (submenuTimer) clearTimeout(submenuTimer);
+  submenuTimer = null;
+  activeSubmenuKey.value = null;
+}
+
+/** 有子菜单的项：点击不触发 select（由子项触发） */
+function onSelect(item: DropdownItem) {
+  if (item.disabled) return;
+  if (item.children?.length) {
+    openSubmenu(item.key);
+    return;
+  }
+  closeSubmenu();
+  close();
+  emit('select', item);
+}
+
 const visible = ref(false);
 const pos = ref({ top: 0, left: 0 });
 /** contextmenu 触发时的光标坐标（非空时弹层定位于光标处） */
-const cursor = ref<{ x: number; y: number } | null>(null);
+const cursor = ref<{ x: number; y: number; align?: "left" | "right" } | null>(null);
 
 const GAP = 8; // 弹层与触发器的间距
 const EDGE = 8; // 距视口边缘的最小留白
@@ -101,10 +153,11 @@ async function updatePosition() {
   const pw = popup.offsetWidth;
   const ph = popup.offsetHeight;
   if (cursor.value) {
-    // 右键菜单：定位到光标处（夹紧视口内）
+    // 光标/命令式定位：align=right 时菜单右缘对齐 x（用于行尾「更多」按钮）
+    const rawLeft = cursor.value.align === "right" ? cursor.value.x - pw : cursor.value.x;
     pos.value = {
       top: clamp(cursor.value.y, EDGE, window.innerHeight - ph - EDGE),
-      left: clamp(cursor.value.x, EDGE, window.innerWidth - pw - EDGE),
+      left: clamp(rawLeft, EDGE, window.innerWidth - pw - EDGE),
     };
     return;
   }
@@ -146,11 +199,20 @@ function close() {
   if (!visible.value) return;
   visible.value = false;
   cursor.value = null;
+  closeSubmenu();
   emit("visibleChange", false);
 }
 
 function toggle() {
   visible.value ? close() : open();
+}
+
+/** 命令式打开：在指定视口坐标弹出（表格行「更多」等场景复用单个实例，避免每行渲染一个菜单） */
+function openAt(x: number, y: number, align: "left" | "right" = "left") {
+  cursor.value = { x, y, align };
+  visible.value = true;
+  emit("visibleChange", true);
+  void nextTick(updatePosition);
 }
 
 /** contextmenu 触发：记录光标位置并弹出 */
@@ -159,12 +221,6 @@ function onContextMenu(e: MouseEvent) {
   e.preventDefault();
   cursor.value = { x: e.clientX, y: e.clientY };
   open();
-}
-
-function onSelect(item: DropdownItem) {
-  if (item.disabled) return;
-  emit("select", item);
-  close();
 }
 
 function onDocPointerDown(e: PointerEvent) {
@@ -197,7 +253,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("scroll", reposition, { capture: true });
 });
 
-defineExpose({ open, close, toggle });
+defineExpose({ open, close, toggle, openAt });
+
 </script>
 
 <template>
@@ -224,9 +281,8 @@ defineExpose({ open, close, toggle });
   </span>
 
   <Teleport to="body">
-    <Transition name="fnm-dropdown-pop">
-      <div
-        v-if="visible"
+    <div
+      v-if="visible"
         ref="popupRef"
         class="fnm-dropdown__popup"
         role="menu"
@@ -240,19 +296,47 @@ defineExpose({ open, close, toggle });
       >
         <template v-for="item in items" :key="item.key">
           <div v-if="item.divider" class="fnm-dropdown__divider" role="separator" />
+          <!-- divider:true 表示「在该项上方渲染分割线」，item 本身仍需渲染（label 为空才是纯分割线） -->
           <div
+            v-if="!item.divider || !!item.label"
             class="fnm-dropdown__item"
             role="menuitem"
-            :class="{ 'is-danger': item.danger, 'is-disabled': item.disabled }"
+            :class="{
+              'is-danger': item.danger,
+              'is-disabled': item.disabled,
+              'has-submenu': item.children?.length,
+              'is-submenu-open': item.children?.length && activeSubmenuKey === item.key,
+            }"
             :aria-disabled="item.disabled || undefined"
+            :aria-haspopup="item.children?.length ? 'menu' : undefined"
             @click.stop="onSelect(item)"
+            @mouseenter="item.children?.length && openSubmenu(item.key, $event)"
+            @mouseleave="item.children?.length && scheduleCloseSubmenu()"
           >
             <span v-if="item.icon" class="fnm-dropdown__icon" v-html="item.icon" />
             <span class="fnm-dropdown__label">{{ item.label }}</span>
+            <svg v-if="item.children?.length" class="fnm-dropdown__chevron" viewBox="0 0 24 24" width="14"
+              height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+              stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+            <!-- 子菜单：hover 展开（右侧弹出） -->
+            <div v-if="item.children?.length && activeSubmenuKey === item.key" class="fnm-dropdown__submenu"
+              :class="{ 'is-flip-x': submenuFlipX, 'is-flip-y': submenuFlipY }" role="menu"
+              @mouseenter="openSubmenu(item.key)" @mouseleave="scheduleCloseSubmenu()">
+              <template v-for="child in item.children" :key="child.key">
+                <div v-if="child.divider" class="fnm-dropdown__divider" role="separator" />
+                <div v-if="!child.divider || !!child.label" class="fnm-dropdown__item" role="menuitem"
+                  :class="{ 'is-danger': child.danger, 'is-disabled': child.disabled }"
+                  :aria-disabled="child.disabled || undefined" @click.stop="onSelect(child)">
+                  <span v-if="child.icon" class="fnm-dropdown__icon" v-html="child.icon" />
+                  <span class="fnm-dropdown__label">{{ child.label }}</span>
+                </div>
+              </template>
+            </div>
           </div>
         </template>
-      </div>
-    </Transition>
+    </div>
   </Teleport>
 </template>
 
@@ -306,19 +390,55 @@ defineExpose({ open, close, toggle });
 }
 
 .fnm-dropdown__item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   height: 38px;
   padding: 0 12px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 12px;
   color: rgba(255, 255, 255, 0.92);
   white-space: nowrap;
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
   transition: background-color 0.15s;
+}
+
+/* 子菜单：默认右侧弹出（对齐原版「添加到歌单 >」）；靠近窗口边缘时翻转，超高内部滚动 */
+.fnm-dropdown__submenu {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: -9px;
+  min-width: 168px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 10px;
+  background: #2a2a2f;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+
+.fnm-dropdown__submenu.is-flip-x {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+.fnm-dropdown__submenu.is-flip-y {
+  top: auto;
+  bottom: -9px;
+}
+
+.fnm-dropdown__chevron {
+  flex: none;
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.fnm-dropdown__item.has-submenu .fnm-dropdown__label {
+  margin-right: auto;
 }
 
 .fnm-dropdown__item:hover {
@@ -330,7 +450,7 @@ defineExpose({ open, close, toggle });
 }
 
 .fnm-dropdown__item.is-danger {
-  color: #ff6568;
+  color: var(--ds-danger);
 }
 
 .fnm-dropdown__item.is-disabled {
@@ -362,18 +482,20 @@ defineExpose({ open, close, toggle });
   background: rgba(255, 255, 255, 0.08);
 }
 
-/* 开合动画 */
-.fnm-dropdown-pop-enter-active {
-  transition: opacity 0.16s ease-out, transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+/* 弹出动画用 CSS animation（合成器驱动，不依赖 JS 帧，避免后台/快速操作时过渡卡死） */
+.fnm-dropdown__popup {
+  animation: fnm-dropdown-pop-in 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
 
-.fnm-dropdown-pop-leave-active {
-  transition: opacity 0.12s ease-in, transform 0.12s ease-in;
-}
+@keyframes fnm-dropdown-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
 
-.fnm-dropdown-pop-enter-from,
-.fnm-dropdown-pop-leave-to {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.97);
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 </style>

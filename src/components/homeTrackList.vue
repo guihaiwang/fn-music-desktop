@@ -355,9 +355,13 @@ function onPlay(track: Track) {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.45);
   cursor: pointer;
   transition: color 0.15s, background-color 0.15s, transform 0.12s;
+}
+
+/* 收藏钮：未收藏 = 跟随当前位置字体色；已收藏 = 主题色（见 .is-fav） */
+.track-action-fav {
+  color: inherit;
 }
 
 .track-action-fav :deep(svg) {
@@ -365,21 +369,17 @@ function onPlay(track: Track) {
   height: 16px;
 }
 
-.track-action-fav:hover {
-  color: rgba(255, 255, 255, 0.85);
-}
-
 .track-action-fav:active {
   transform: scale(0.92);
 }
 
-/* 已收藏：品牌红实心（原版 --ds-accent-red #F62C55） */
+/* 已收藏：品牌红实心（原版 --ds-accent-red var(--ds-accent-red)） */
 .track-action-fav.is-fav {
-  color: #f62c55;
+  color: var(--ds-accent-red);
 }
 
 .track-action-fav.is-fav:hover {
-  color: #ff4d6e;
+  color: var(--ds-accent-red-bright);
 }
 
 /* 更多：红色圆底（对齐原版截图） */

@@ -492,9 +492,9 @@ watch(
 }
 
 .ratio-btn.is-active {
-  border-color: #f62c55;
-  color: #f62c55;
-  background: rgba(246, 44, 85, 0.08);
+  border-color: var(--ds-accent-red);
+  color: var(--ds-accent-red);
+  background: color-mix(in srgb, var(--ds-accent-red) 8%, transparent);
 }
 
 .crop-footer {
@@ -532,11 +532,11 @@ watch(
 }
 
 .crop-btn--primary {
-  background: #f62c55;
+  background: var(--ds-accent-red);
   color: #fff;
 }
 
 .crop-btn--primary:hover {
-  background: #e0264c;
+  background: var(--ds-accent-red-hover);
 }
 </style>

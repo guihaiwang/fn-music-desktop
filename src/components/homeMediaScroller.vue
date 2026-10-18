@@ -249,7 +249,7 @@ defineExpose({ updateScrollState })
   height: 32px;
   border: 0;
   border-radius: 999px;
-  background: #f62c55;
+  background: var(--ds-accent-red);
   color: #fff;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   opacity: 0;
@@ -263,7 +263,7 @@ defineExpose({ updateScrollState })
 }
 
 .media-play:hover {
-  background: #e0264c;
+  background: var(--ds-accent-red-hover);
 }
 
 .media-play:active {

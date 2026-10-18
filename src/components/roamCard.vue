@@ -167,7 +167,7 @@ const emit = defineEmits<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: #f62c55;
+  background: var(--ds-accent-red);
   color: #fff;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
   opacity: 0;
@@ -180,7 +180,7 @@ const emit = defineEmits<{
 }
 
 .roam-card__play:hover:not(.is-pending) {
-  background: #e0264c;
+  background: var(--ds-accent-red-hover);
 }
 
 .roam-card__play:active:not(.is-pending) {

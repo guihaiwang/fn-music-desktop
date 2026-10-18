@@ -687,6 +687,34 @@ export async function fetchCoverUrl(coverId: string, size: CoverSize = COVER_SIZ
   }
 }
 
+/* ==================== 最近播放 / 音乐库曲目 ==================== */
+
+export const trackListApi = {
+  /** GET /track/list —— 音乐库曲目分页（includeStats 带音频统计信息） */
+  list(req: PagedRequest & { includeStats?: boolean }): Promise<PagedResponse<Track>> {
+    const query: Record<string, string | number> = { ...pagedQuery(req) };
+    if (req.includeStats != null) query.includeStats = req.includeStats ? 1 : 0;
+    return apiRequest("GET", R.trackList.list, undefined, { query });
+  },
+};
+
+/* ==================== 歌单列表缓存（菜单「添加到歌单」子菜单等场景） ==================== */
+
+let playlistListCache: Playlist[] | null = null;
+
+/** 获取歌单列表（模块级缓存，菜单打开时调用；addTrack/create 后用 invalidate 失效） */
+export async function getCachedPlaylists(force = false): Promise<Playlist[]> {
+  if (playlistListCache && !force) return playlistListCache;
+  const resp = await playlistApi.list();
+  playlistListCache = resp.list;
+  return playlistListCache;
+}
+
+/** 歌单列表缓存失效（新建/删除歌单、向歌单添加曲目后调用，trackCount 会变） */
+export function invalidatePlaylistCache(): void {
+  playlistListCache = null;
+}
+
 /** GET /track/stream?guid= —— 音频流 */
 export function buildTrackStreamUrl(guid: string, apiBase = "/music/api/v1"): string {
   return `${apiBase}${R.track.stream}?guid=${encodeURIComponent(guid)}`;

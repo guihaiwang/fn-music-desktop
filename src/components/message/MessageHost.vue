@@ -91,7 +91,7 @@ const stackOffset = computed(() => messageList[0]?.offset ?? 24);
 }
 
 .fnm-message--error .fnm-message__icon {
-  color: #f62c55;
+  color: var(--ds-accent-red);
 }
 
 .fnm-message--success .fnm-message__icon {

@@ -24,25 +24,57 @@
                     <h2 class="block-title">最近播放</h2>
                     <HomeTrackList v-if="recentTracks.length" :tracks="recentTracks" @play="onTrackPlay"
                         @menu="onTrackMenu" />
-                    <div v-else class="block-empty">{{ loading.recent ? "加载中…" : "暂无内容" }}</div>
+                    <div v-else-if="loading.recent" class="track-skeleton" aria-hidden="true">
+                        <div v-for="i in 6" :key="i" class="track-skeleton-row">
+                            <span class="sk sk-cover skeleton-shimmer"></span>
+                            <span class="sk-lines">
+                                <span class="sk sk-line skeleton-shimmer" style="width: 62%"></span>
+                                <span class="sk sk-line skeleton-shimmer" style="width: 38%"></span>
+                            </span>
+                        </div>
+                    </div>
+                    <div v-else class="block-empty">暂无内容</div>
                 </section>
                 <section class="block">
                     <h2 class="block-title">最近添加专辑</h2>
                     <HomeMediaScroller v-if="albumItems.length" :items="albumItems" @open="onAlbumOpen"
                         @play="onMediaPlay(albums, $event)" />
-                    <div v-else class="block-empty">{{ loading.albums ? "加载中…" : "暂无内容" }}</div>
+                    <div v-else-if="loading.albums" class="media-skeleton" aria-hidden="true">
+                        <div v-for="i in 4" :key="i" class="media-skeleton-card">
+                            <span class="sk sk-square skeleton-shimmer"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 72%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 46%"></span>
+                        </div>
+                    </div>
+                    <div v-else class="block-empty">暂无内容</div>
                 </section>
                 <section class="block">
                     <h2 class="block-title">最近添加歌曲</h2>
                     <HomeTrackList v-if="addedTracks.length" :tracks="addedTracks" @play="onTrackPlay"
                         @menu="onTrackMenu" />
-                    <div v-else class="block-empty">{{ loading.added ? "加载中…" : "暂无内容" }}</div>
+                    <div v-else-if="loading.added" class="track-skeleton" aria-hidden="true">
+                        <div v-for="i in 6" :key="i" class="track-skeleton-row">
+                            <span class="sk sk-cover skeleton-shimmer"></span>
+                            <span class="sk-lines">
+                                <span class="sk sk-line skeleton-shimmer" style="width: 55%"></span>
+                                <span class="sk sk-line skeleton-shimmer" style="width: 32%"></span>
+                            </span>
+                        </div>
+                    </div>
+                    <div v-else class="block-empty">暂无内容</div>
                 </section>
                 <section class="block">
                     <h2 class="block-title">歌单</h2>
                     <HomeMediaScroller v-if="playlistItems.length" :items="playlistItems" @open="onPlaylistOpen"
                         @play="onMediaPlay(playlists, $event)" />
-                    <div v-else class="block-empty">{{ loading.playlists ? "加载中…" : "暂无内容" }}</div>
+                    <div v-else-if="loading.playlists" class="media-skeleton" aria-hidden="true">
+                        <div v-for="i in 4" :key="i" class="media-skeleton-card">
+                            <span class="sk sk-square skeleton-shimmer"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 64%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 38%"></span>
+                        </div>
+                    </div>
+                    <div v-else class="block-empty">暂无内容</div>
                 </section>
             </div>
         </Scrollbar>
@@ -298,5 +330,70 @@ function onMediaPlay(source: (Album | Playlist)[], item: HomeMediaItem) {
     background: rgba(255, 255, 255, 0.04);
     font-size: 13px;
     color: rgba(255, 255, 255, 0.4);
+}
+
+/* ==================== 骨架屏（api 加载中，shimmer 动画类在全局 main.css） ==================== */
+
+.sk {
+    display: block;
+    flex-shrink: 0;
+    border-radius: 8px;
+}
+
+/* 曲目行骨架：minmax(318px,1fr) 与 HomeTrackList 列宽算法一致，随宽度自适应排布 */
+.track-skeleton {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(318px, 1fr));
+    gap: 8px;
+}
+
+.track-skeleton-row {
+    display: flex;
+    height: 60px;
+    align-items: center;
+    gap: 12px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.sk-cover {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+}
+
+.sk-lines {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.sk-line {
+    height: 12px;
+    border-radius: 6px;
+}
+
+/* 横滑卡骨架：184px 方形封面 + 标题/副信息两条 */
+.media-skeleton {
+    display: flex;
+    gap: 16px;
+    overflow: hidden;
+}
+
+.media-skeleton-card {
+    display: flex;
+    width: 184px;
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.sk-square {
+    width: 184px;
+    height: 184px;
+    border-radius: 10px;
 }
 </style>

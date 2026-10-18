@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import { useRoute } from "vue-router"
 import Aside from "../components/aside.vue"
 import Play from "../components/play.vue"
 import Top from "../components/top.vue"
 
 const route = useRoute()
+/** 顶栏刷新按钮：递增 key 强制重建 main-content（仅内容区重载，非整页刷新） */
+const refreshKey = ref(0)
 const containerClass = computed(() => {
   switch (route.name) {
     case "home-favorites":
@@ -28,9 +30,9 @@ const containerClass = computed(() => {
     <Aside />
     <div class="main">
       <div class="top" :class="{ 'hidden': route.name == 'home-settings' }">
-        <Top />
+        <Top @refresh="refreshKey++" />
       </div>
-      <div class="main-content">
+      <div class="main-content" :key="refreshKey">
         <router-view />
       </div>
       <div class="play" :class="{ 'hidden': route.name == 'home-settings' }">

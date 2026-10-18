@@ -386,12 +386,15 @@ defineExpose({
   cursor: default;
 }
 
+/* 最小滑块尺寸 24px：内容极长时滑块不过短，保证可抓取 */
 .is-vertical .fnm-scrollbar__thumb {
   width: calc(var(--fnm-scrollbar-thickness) - 2px);
+  min-height: 24px;
 }
 
 .is-horizontal .fnm-scrollbar__thumb {
   height: calc(var(--fnm-scrollbar-thickness) - 2px);
+  min-width: 24px;
 }
 
 .fnm-scrollbar__bar:hover .fnm-scrollbar__thumb,

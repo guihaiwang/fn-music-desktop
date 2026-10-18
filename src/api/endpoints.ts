@@ -104,6 +104,10 @@ export const API_ROUTES = {
       update: "/settings/user",
     },
   },
+  /** 音乐库曲目（原版 /library 页） */
+  trackList: {
+    list: "/track/list",
+  },
   sharedLibrary: {
     create: "/shared-library/create",
     delete: "/shared-library/delete",
