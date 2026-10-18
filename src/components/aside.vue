@@ -29,12 +29,7 @@
                         <span v-show="!isCollapsed">歌单</span>
                     </Transition>
                     <div class="button" @click="handleAddPlaylist">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                            class="lucide lucide-plus size-3 text-[var(--semi-color-text-0)]" aria-hidden="true">
-                            <path d="M5 12h14"></path>
-                            <path d="M12 5v14"></path>
-                        </svg>
+                        <span v-html="Plus"></span>
                     </div>
                 </div>
                 <div class="playlist-list">
@@ -56,18 +51,7 @@
         <div class="null" data-tauri-drag-region></div>
         <div class="bottom">
             <div class="collapse button" @click="handleCollapse" :title="isCollapsed ? '展开' : '收起'">
-                <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor"
-                    class="size-4" v-if="!isCollapsed">
-                    <path fill-rule="evenodd" clip-rule="evenodd"
-                        d="M8.293 13.207a1 1 0 010-1.414l5.5-5.5a1 1 0 111.414 1.414L10.414 12.5l4.793 4.793a1 1 0 01-1.414 1.414l-5.5-5.5z">
-                    </path>
-                </svg>
-                <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor"
-                    class="size-4" v-else>
-                    <path fill-rule="evenodd" clip-rule="evenodd"
-                        d="M15.457 11.543a1 1 0 010 1.414l-5.5 5.5a1 1 0 01-1.414-1.414l4.793-4.793-4.793-4.793a1 1 0 011.414-1.414l5.5 5.5z">
-                    </path>
-                </svg>
+                <span v-html="isCollapsed ? Right : Left"></span>
             </div>
             <Transition name="aside">
                 <div class="setting button" @click="$router.push({ name: 'home-settings' })" title="设置"
@@ -110,6 +94,9 @@ import DropdownMenu, { type DropdownItem } from './DropdownMenu.vue'
 import AddPlaylist from './addPlaylist.vue'
 import ConfirmDialog from './confirmDialog.vue'
 import Scrollbar from './Scrollbar.vue'
+import Left from '../assets/iconfont/left.svg?raw'
+import Right from '../assets/iconfont/right.svg?raw'
+import Plus from '../assets/iconfont/plus.svg?raw'
 
 const router = useRouter()
 const route = useRoute()
