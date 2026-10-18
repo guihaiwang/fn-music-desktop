@@ -42,7 +42,6 @@
 
         <!-- 右侧：选中歌手详情（头部 + 歌曲/专辑 Tab） -->
         <section class="artists-main">
-            <Scrollbar>
                 <div class="main-content">
                     <div class="detail-header">
                         <span class="artist-avatar artist-avatar--lg">
@@ -100,18 +99,20 @@
                         </button>
                         <button type="button" class="tab" :class="{ 'is-active': activeTab === 'album' }"
                             @click="activeTab = 'album'">
-                            专辑 <span class="tab-count">{{ active?.albumCount ?? albums.length }}</span>
+                            专辑 <span class="tab-count">{{ albumTotal ?? active?.albumCount ?? albums.length }}</span>
                         </button>
                     </div>
 
-                    <TrackTable v-if="activeTab === 'track'" :tracks="sortedTracks" :loading="tracksLoading"
+                    <TrackTable v-if="activeTab === 'track'" class="fill-table" :tracks="sortedTracks" :loading="tracksLoading"
                         :selection-mode="selectionMode" :selected-ids="selectedIds"
-                        :total="active?.trackCount ?? tracks.length" :show-favorite-column="true" empty-text="该歌手暂无歌曲"
+                        :total="trackTotal ?? active?.trackCount ?? tracks.length" :has-more="hasMore"
+                        :loading-more="loadingMore" :reset-key="`${activeGuid}|${sortOrder}`"
+                        :show-favorite-column="true" empty-text="该歌手暂无歌曲"
                         @play="playTrack" @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
-                        @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu"
+                        @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
                         @menu-select="onMenuSelect" />
 
-                    <div v-else class="albums-grid">
+                    <div v-else ref="albumsGridRef" class="albums-grid" @scroll="onAlbumsScroll">
                         <template v-if="albumsLoading">
                             <div v-for="i in 8" :key="`ska-${i}`" class="album-card album-card--skeleton"
                                 aria-hidden="true">
@@ -127,7 +128,6 @@
                         </template>
                     </div>
                 </div>
-            </Scrollbar>
         </section>
 
         <!-- 行右键菜单 -->
@@ -144,7 +144,7 @@
  *   + Tab（歌曲 / 专辑）+ 歌曲表（公共 trackTable）/ 专辑网格
  * - 数据：artistApi.list → 默认选中第一个 → artistApi.detail + trackApi.artistDetailList + albumApi.artistDetailList
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { albumApi, artistApi, trackApi, fetchCoverUrl, COVER_SIZE } from '../../api/music'
 import { ApiError } from '../../api/http'
@@ -157,6 +157,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album, Artist, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { isNearBottom, usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
@@ -258,11 +259,50 @@ function fmtMeta(a: Artist | null | undefined): string {
 
 const active = ref<Artist | null>(null)
 const activeCover = ref<string | null>(null)
-const tracks = ref<Track[]>([])
-const tracksLoading = ref(false)
-const albums = ref<Album[]>([])
-const albumsLoading = ref(false)
 const activeTab = ref<'track' | 'album'>('track')
+
+/* 歌曲 Tab：分页 + 触底加载 */
+const {
+    items: tracks,
+    total: trackTotal,
+    loading: tracksLoading,
+    loadingMore,
+    hasMore,
+    reload: loadTracks,
+    loadMore,
+} = usePagedList<Track>({
+    fetchPage: (page, size) =>
+        trackApi.artistDetailList({ artistGUID: activeGuid.value ?? '', page, size }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载歌手详情失败'),
+})
+
+/* 专辑 Tab：分页 + 触底加载 */
+const {
+    items: albums,
+    total: albumTotal,
+    loading: albumsLoading,
+    loadingMore: albumsLoadingMore,
+    hasMore: albumsHasMore,
+    reload: loadAlbums,
+    loadMore: loadMoreAlbums,
+} = usePagedList<Album>({
+    fetchPage: (page, size) =>
+        albumApi.artistDetailList({ artistGUID: activeGuid.value ?? '', page, size }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载歌手专辑失败'),
+})
+
+const albumsGridRef = ref<HTMLElement | null>(null)
+
+/** 专辑网格触底（距底部 200px 内）加载下一页 */
+function onAlbumsScroll() {
+    if (!albumsHasMore.value || albumsLoading.value || albumsLoadingMore.value) return
+    if (isNearBottom(albumsGridRef.value)) void loadMoreAlbums()
+}
+
+/* 切到专辑 Tab / 追加数据后补一次检测（不足一屏时自动续拉） */
+watch([activeTab, () => albums.value.length, albumsHasMore], () => void nextTick(onAlbumsScroll), {
+    flush: 'post',
+})
 
 /* 批量选择模式 */
 const selectionMode = ref(false)
@@ -331,30 +371,19 @@ const sortedTracks = computed(() => {
 async function selectArtist(artist: Artist) {
     if (!artist) return
     activeGuid.value = artist.guid
-    tracksLoading.value = true
-    albumsLoading.value = true
+    active.value = artist
+    activeCover.value = null
+    void loadTracks()
+    void loadAlbums()
     try {
-        const [detail, trackPage, albumPage] = await Promise.all([
-            artistApi.detail({ guid: artist.guid }).catch(() => null),
-            trackApi.artistDetailList({ artistGUID: artist.guid, page: 1, size: 300 }),
-            albumApi.artistDetailList({ artistGUID: artist.guid, page: 1, size: 100 }).catch(() => null),
-        ])
+        const detail = await artistApi.detail({ guid: artist.guid }).catch(() => null)
+        if (activeGuid.value !== artist.guid) return
         active.value = detail ?? artist
-        tracks.value = trackPage?.list ?? []
-        albums.value = albumPage?.list ?? []
-        activeCover.value = null
         if (active.value?.coverId) {
             activeCover.value = await fetchCoverUrl(active.value.coverId, COVER_SIZE.Large)
         }
     } catch (e) {
         console.error('[artists] load detail failed:', e)
-        active.value = artist
-        tracks.value = []
-        albums.value = []
-        message.error(e instanceof ApiError ? e.message : '加载歌手详情失败')
-    } finally {
-        tracksLoading.value = false
-        albumsLoading.value = false
     }
 }
 
@@ -573,13 +602,18 @@ function playAlbum(al: Album) {
 /* ==================== 右栏 ==================== */
 
 .artists-main {
+    display: flex;
     min-width: 0;
+    min-height: 0;
     flex: 1;
+    flex-direction: column;
     overflow: hidden;
 }
 
 .main-content {
     display: flex;
+    min-height: 0;
+    flex: 1;
     flex-direction: column;
     gap: 20px;
     padding: 24px 40px 40px 32px;
@@ -754,9 +788,16 @@ function playAlbum(al: Album) {
 /* ==================== 专辑网格（复刻搜索页专辑卡样式） ==================== */
 
 .albums-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
     gap: 20px 20px;
+    /* 网格自身滚动（歌曲 tab 由表格内部滚动） */
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 /* hover：封面中央主题色播放圆钮 */
@@ -789,5 +830,10 @@ function playAlbum(al: Album) {
     background: rgba(255, 255, 255, 0.04);
     font-size: 13px;
     color: rgba(255, 255, 255, 0.4);
+}
+
+.fill-table {
+    flex: 1;
+    min-height: 0;
 }
 </style>

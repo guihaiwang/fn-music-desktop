@@ -69,8 +69,9 @@
                 <!-- 曲目表格（公共组件；收藏页语义：收藏按钮=取消收藏） -->
                 <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
                     :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite"
+                    :has-more="hasMore" :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`"
                     empty-text="暂无收藏，去歌曲列表添加吧" @play="playTrack" @unfavorite="onUnfavorite"
-                    @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll"
+                    @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @load-more="loadMore"
                     @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
             </div>
 
@@ -99,6 +100,7 @@ import TrackTable from '../../components/trackTable.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { usePagedList } from '../../utils/paging'
 import type { Track } from '../../api/models'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -116,37 +118,28 @@ import LibraryIcon from '../../assets/iconfont/library.svg?raw'
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
-/* ==================== 数据 ==================== */
+/* ==================== 数据（分页 + 触底加载） ==================== */
 
-const tracks = ref<Track[]>([])
-const totals = ref<{ track: number | null }>({ track: null })
-const loading = ref(true)
-
-/* 排序状态（loadFavorites 依赖，须在其声明前定义） */
+/* 排序状态（fetchPage 依赖，须在其声明前定义） */
 const sortField = ref<'favoriteAt' | 'title'>('favoriteAt')
 const sortOrder = ref<'asc' | 'desc'>('desc')
 
-async function loadFavorites() {
-    loading.value = true
-    totals.value.track = null
-    try {
-        // 排序按头部菜单选择（默认按添加日期降序）；size 取大值近似全量
-        const resp = await favoriteTrackApi.list({
-            page: 1,
-            size: 1000,
-            sort: { field: sortField.value, order: sortOrder.value },
-        })
-        tracks.value = resp?.list ?? []
-        totals.value.track = resp?.total ?? tracks.value.length
-    } catch (e) {
-        console.error('[favorites] load failed:', e)
-        tracks.value = []
-        totals.value.track = 0
-        message.error(e instanceof ApiError ? e.message : '加载收藏失败')
-    } finally {
-        loading.value = false
-    }
-}
+const {
+    items: tracks,
+    total: favoriteTotal,
+    loading,
+    loadingMore,
+    hasMore,
+    reload: loadFavorites,
+    loadMore,
+} = usePagedList<Track>({
+    fetchPage: (page, size) =>
+        favoriteTrackApi.list({ page, size, sort: { field: sortField.value, order: sortOrder.value } }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载收藏失败'),
+})
+
+/** 头部「共 N 首歌曲」+ 批量表头「全部 N 首」 */
+const totals = computed(() => ({ track: favoriteTotal.value }))
 
 void loadFavorites()
 
@@ -221,7 +214,8 @@ async function onUnfavorite(track: Track) {
     try {
         await favoriteTrackApi.delete({ trackGUID: track.guid })
         tracks.value = tracks.value.filter((t) => t.guid !== track.guid)
-        totals.value.track = tracks.value.length
+        // 取消收藏后总数同步减 1（total 参与 hasMore 判断，不能只改本地列表长度）
+        favoriteTotal.value = Math.max(0, (favoriteTotal.value ?? tracks.value.length + 1) - 1)
         message.success('已取消收藏')
     } catch (e) {
         message.error(e instanceof ApiError ? e.message : '操作失败，请重试')

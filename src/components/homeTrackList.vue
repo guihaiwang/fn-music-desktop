@@ -10,7 +10,7 @@
  *   （对齐原版菜单：播放/下一首播放/加入播放列表/收藏/添加到歌单/查看专辑/查看歌手/歌曲信息）
  * - 播放类动作暂为占位（待播放器 store 接入），收藏走 favoriteTrackApi 真实切换
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { fetchCoverUrl, COVER_SIZE, favoriteTrackApi } from "../api/music"
 import { ApiError } from "../api/http"
 import { message } from "./message/message"
@@ -156,6 +156,28 @@ function onMenuSelect(item: DropdownItem, track: Track) {
 function onPlay(track: Track) {
   emit("play", track)
 }
+
+/* ==================== 行尾「更多」菜单（全列表单例） ==================== */
+
+const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
+const rowMenuTrack = ref<Track | null>(null)
+const rowMenuItems = computed<DropdownItem[]>(() =>
+  rowMenuTrack.value ? menuItemsFor(rowMenuTrack.value) : [],
+)
+
+async function openRowMenu(e: MouseEvent, t: Track) {
+  e.stopPropagation()
+  // await 前取 rect（事件结束后 currentTarget 会被清空）
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect()
+  if (!rect) return
+  rowMenuTrack.value = t
+  await nextTick()
+  rowMenuRef.value?.openAt(rect.right, rect.bottom + 4, 'right')
+}
+
+function onRowMenuSelect(item: DropdownItem) {
+  if (rowMenuTrack.value) onMenuSelect(item, rowMenuTrack.value)
+}
 </script>
 
 <template>
@@ -186,17 +208,30 @@ function onPlay(track: Track) {
           :aria-label="t.isFavorite ? '取消收藏' : '收藏'" tabindex="-1" @click.stop="toggleFavorite(t)">
           <span v-html="t.isFavorite ? FavoriteIcon : UnfavoriteIcon"></span>
         </button>
-        <DropdownMenu :items="menuItemsFor(t)" placement="bottom-end" :min-width="180"
-          @select="item => onMenuSelect(item, t)">
-          <span class="track-action-more" role="button" aria-label="更多操作" v-html="MoreIcon"></span>
-        </DropdownMenu>
+        <span class="track-action-more" role="button" aria-label="更多操作" tabindex="-1"
+          @click.stop="openRowMenu($event, t)" v-html="MoreIcon"></span>
       </span>
     </div>
   </div>
+
+  <!-- 行尾「更多」菜单：全列表单例（命令式弹出，避免每行渲染菜单组件） -->
+  <DropdownMenu ref="rowMenuRef" class="row-menu-singleton" :items="rowMenuItems" placement="bottom-end"
+    :min-width="180" @select="onRowMenuSelect">
+    <!-- 空插槽：不渲染内置 ··· 触发器（菜单由 openAt 命令式定位弹出） -->
+    <span />
+  </DropdownMenu>
 </template>
 
 <style scoped>
 /* 原版 Qe：列优先 grid；列数/行数由 script 按容器宽度计算（内联样式） */
+/* 单例菜单锚点：不占 grid 格（弹层 Teleport 到 body） */
+.row-menu-singleton {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
 .track-list {
   display: grid;
   grid-auto-flow: column;

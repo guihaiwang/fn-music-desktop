@@ -278,10 +278,13 @@ defineExpose({ open, close, toggle, openAt });
         </svg>
       </button>
     </slot>
-  </span>
 
-  <Teleport to="body">
-    <div
+    <!-- 弹层放在触发器内部：Teleport 会把真实 DOM 搬到 body，不影响布局，
+         但这样组件根节点是「单一元素」而非 Fragment——外部传入的 class / style
+         才能正常继承到触发器上（Fragment 根会被 Vue 丢弃 attrs，单例菜单的
+         隐藏样式就失效），父级 scoped 作用域 id 也会一并带上 -->
+    <Teleport to="body">
+      <div
       v-if="visible"
         ref="popupRef"
         class="fnm-dropdown__popup"
@@ -337,7 +340,8 @@ defineExpose({ open, close, toggle, openAt });
           </div>
         </template>
     </div>
-  </Teleport>
+    </Teleport>
+  </span>
 </template>
 
 <style scoped>

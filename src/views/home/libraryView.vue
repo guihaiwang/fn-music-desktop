@@ -48,8 +48,9 @@
                 <!-- 曲目表格（公共组件） -->
                 <TrackTable class="fill-table" :tracks="sortedTracks" :loading="loading" :selection-mode="selectionMode"
                     :selected-ids="selectedIds" :total="total" :show-favorite-column="true"
+                    :has-more="hasMore" :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`"
                     empty-text="音乐库暂无歌曲" @play="playTrack" @toggle-favorite="toggleFavorite"
-                    @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll"
+                    @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @load-more="loadMore"
                     @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
             </div>
 
@@ -77,6 +78,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import Sort from '../../assets/iconfont/sort.svg?raw'
@@ -84,27 +86,20 @@ import Multiple from '../../assets/iconfont/multiple.svg?raw'
 import ListIcon from '../../assets/iconfont/list.svg?raw'
 import LibraryIcon from '../../assets/iconfont/library.svg?raw'
 
-/* ==================== 数据 ==================== */
+/* ==================== 数据（分页 + 触底加载） ==================== */
 
-const tracks = ref<Track[]>([])
-const total = ref<number | null>(null)
-const loading = ref(true)
-
-async function loadLibrary() {
-    loading.value = true
-    try {
-        const resp = await trackListApi.list({ page: 1, size: 200, includeStats: true })
-        tracks.value = resp?.list ?? []
-        total.value = resp?.total ?? tracks.value.length
-    } catch (e) {
-        console.error('[library] load failed:', e)
-        tracks.value = []
-        total.value = 0
-        message.error(e instanceof ApiError ? e.message : '加载音乐库失败')
-    } finally {
-        loading.value = false
-    }
-}
+const {
+    items: tracks,
+    total,
+    loading,
+    loadingMore,
+    hasMore,
+    reload: loadLibrary,
+    loadMore,
+} = usePagedList<Track>({
+    fetchPage: (page, size) => trackListApi.list({ page, size, includeStats: true }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载音乐库失败'),
+})
 
 void loadLibrary()
 

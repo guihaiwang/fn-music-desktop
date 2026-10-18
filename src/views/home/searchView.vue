@@ -1,6 +1,5 @@
 <template>
     <div class="search-view">
-        <Scrollbar>
             <div class="search-content">
                 <!-- 标题：搜索 + 关键词（品牌红） -->
                 <h1 class="search-heading">
@@ -52,14 +51,16 @@
                 </div>
 
                 <!-- 歌曲 Tab：公共歌曲表格组件（trackTable） -->
-                <TrackTable v-if="activeTab === 'track'" :tracks="trackResults" :loading="loading.track"
+                <TrackTable v-if="activeTab === 'track'" class="fill-table" :tracks="trackResults" :loading="loading.track"
                     :selection-mode="selectionMode" :selected-ids="selectedIds" :total="totals.track"
-                    empty-text="暂无匹配结果" @play="playTrack" @toggle-favorite="toggleFavorite"
-                    @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu"
+                    :reset-key="`search|${query}`" empty-text="暂无匹配结果" @play="playTrack"
+                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
+                    @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu"
                     @menu-select="onMenuSelect" />
 
-                <!-- 专辑 Tab：大卡网格（右下曲目数徽章 + hover 中央红播放钮） -->
-                <div v-else-if="activeTab === 'album'" class="card-grid card-grid--album">
+                <!-- 专辑 Tab：大卡网格（右下曲目数徽章 + hover 中央红播放钮；网格自身滚动 + 触底加载） -->
+                <div v-else-if="activeTab === 'album'" :ref="setGridRef('album')" class="card-grid card-grid--album"
+                    @scroll="maybeLoadMoreTab('album')">
                     <template v-if="loading.album">
                         <div v-for="i in 8" :key="`ska-${i}`" class="grid-card grid-card--skeleton" aria-hidden="true">
                             <span class="sk sk-square skeleton-shimmer"></span>
@@ -89,7 +90,8 @@
                 </div>
 
                 <!-- 歌手 Tab：圆头像网格 -->
-                <div v-else-if="activeTab === 'artist'" class="card-grid card-grid--artist">
+                <div v-else-if="activeTab === 'artist'" :ref="setGridRef('artist')" class="card-grid card-grid--artist"
+                    @scroll="maybeLoadMoreTab('artist')">
                     <template v-if="loading.artist">
                         <div v-for="i in 6" :key="`skar-${i}`" class="grid-card grid-card--artist grid-card--skeleton"
                             aria-hidden="true">
@@ -114,7 +116,8 @@
                 </div>
 
                 <!-- 歌单 Tab：网格卡片 -->
-                <div v-else-if="activeTab === 'playlist'" class="card-grid">
+                <div v-else-if="activeTab === 'playlist'" :ref="setGridRef('playlist')" class="card-grid"
+                    @scroll="maybeLoadMoreTab('playlist')">
                     <template v-if="loading.playlist">
                         <div v-for="i in 8" :key="`skp-${i}`" class="grid-card grid-card--skeleton" aria-hidden="true">
                             <span class="sk sk-square skeleton-shimmer"></span>
@@ -142,7 +145,6 @@
                 <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
                     @close="closeTrackMenu" @action="onTrackContextAction" />
             </div>
-        </Scrollbar>
     </div>
 </template>
 
@@ -157,16 +159,16 @@
  *   变化（顶栏重新搜索/建议点击）自动重载，tab 切换以 replace 写回 URL（原版一致）
  * - 播放全部/批量操作为占位（待播放器 store）；行内收藏为真实切换（乐观更新）
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { searchApi, fetchCoverUrl, COVER_SIZE, favoriteTrackApi } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
-import Scrollbar from '../../components/Scrollbar.vue'
 import TrackContextMenu from '../../components/trackContextMenu.vue'
 import TrackTable from '../../components/trackTable.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { isNearBottom, usePagedList } from '../../utils/paging'
 import type { Album, Artist, EntityRef, Playlist, Track } from '../../api/models'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -185,12 +187,48 @@ const query = computed(() => (typeof route.query.q === 'string' ? route.query.q.
 
 /* ==================== 数据 ==================== */
 
+/** 曲目搜索接口只接受 q、一次返回全量结果 → 无下一页（已全部获取） */
 const trackResults = ref<Track[]>([])
-const albumResults = ref<Album[]>([])
-const artistResults = ref<Artist[]>([])
-const playlistResults = ref<Playlist[]>([])
-const totals = ref<Record<TabId, number | null>>({ track: null, album: null, artist: null, playlist: null })
-const loading = ref({ track: false, album: false, artist: false, playlist: false })
+const trackTotal = ref<number | null>(null)
+const trackLoading = ref(true)
+
+/** 当前搜索词（各 Tab 的 fetchPage 读取它，换词后旧响应由 pager 的 token 丢弃） */
+const searchQ = ref('')
+const SEARCH_PAGE_SIZE = 24
+
+const albumPager = usePagedList<Album>({
+    pageSize: SEARCH_PAGE_SIZE,
+    fetchPage: (page, size) => searchApi.album({ q: searchQ.value, page, size }),
+    onError: (e) => console.error('[search] album failed:', e),
+})
+const artistPager = usePagedList<Artist>({
+    pageSize: SEARCH_PAGE_SIZE,
+    fetchPage: (page, size) => searchApi.artist({ q: searchQ.value, page, size }),
+    onError: (e) => console.error('[search] artist failed:', e),
+})
+const playlistPager = usePagedList<Playlist>({
+    pageSize: SEARCH_PAGE_SIZE,
+    fetchPage: (page, size) => searchApi.playlist({ q: searchQ.value, page, size }),
+    onError: (e) => console.error('[search] playlist failed:', e),
+})
+
+const albumResults = computed(() => albumPager.items.value)
+const artistResults = computed(() => artistPager.items.value)
+const playlistResults = computed(() => playlistPager.items.value)
+
+const totals = computed<Record<TabId, number | null>>(() => ({
+    track: trackTotal.value,
+    album: albumPager.total.value,
+    artist: artistPager.total.value,
+    playlist: playlistPager.total.value,
+}))
+
+const loading = computed<Record<TabId, boolean>>(() => ({
+    track: trackLoading.value,
+    album: albumPager.loading.value,
+    artist: artistPager.loading.value,
+    playlist: playlistPager.loading.value,
+}))
 
 /** 有效 Tab：total 已加载且 >0 才显示（原版 ke() 过滤行为） */
 const visibleTabs = computed(() => [
@@ -214,51 +252,64 @@ function switchTab(id: TabId) {
 }
 
 async function loadResults(q: string) {
-    loading.value = { track: true, album: true, artist: true, playlist: true }
-    totals.value = { track: null, album: null, artist: null, playlist: null }
-    const [track, album, artist, playlist] = await Promise.allSettled([
-        searchApi.track({ q }),
-        searchApi.album({ q, page: 1, size: 24 }),
-        searchApi.artist({ q, page: 1, size: 24 }),
-        searchApi.playlist({ q, page: 1, size: 24 }),
-    ])
-    if (track.status === 'fulfilled') {
-        trackResults.value = track.value?.list ?? []
-        totals.value.track = track.value?.total ?? 0
-    } else {
+    searchQ.value = q
+    trackTotal.value = null
+    trackLoading.value = true
+    // 换词：先清空旧结果，reload 才会走骨架分支，也不会短暂显示上一次搜索的结果
+    for (const pager of [albumPager, artistPager, playlistPager]) {
+        pager.items.value = []
+        pager.total.value = null
+    }
+    // 四个接口并行（分页 pager 自己管理 loading/total）
+    void albumPager.reload()
+    void artistPager.reload()
+    void playlistPager.reload()
+    try {
+        const track = await searchApi.track({ q })
+        trackResults.value = track?.list ?? []
+        trackTotal.value = track?.total ?? 0
+    } catch (e) {
+        console.error('[search] track failed:', e)
         trackResults.value = []
-        totals.value.track = 0
-        console.error('[search] track failed:', track.reason)
+        trackTotal.value = 0
+    } finally {
+        trackLoading.value = false
     }
-    if (album.status === 'fulfilled') {
-        albumResults.value = album.value?.list ?? []
-        totals.value.album = album.value?.total ?? 0
-        loadCovers(albumResults.value.map((a) => a.coverId))
-    } else {
-        albumResults.value = []
-        totals.value.album = 0
-        console.error('[search] album failed:', album.reason)
-    }
-    if (artist.status === 'fulfilled') {
-        artistResults.value = artist.value?.list ?? []
-        totals.value.artist = artist.value?.total ?? 0
-        loadCovers(artistResults.value.map((a) => a.coverId))
-    } else {
-        artistResults.value = []
-        totals.value.artist = 0
-        console.error('[search] artist failed:', artist.reason)
-    }
-    if (playlist.status === 'fulfilled') {
-        playlistResults.value = playlist.value?.list ?? []
-        totals.value.playlist = playlist.value?.total ?? 0
-        loadCovers(playlistResults.value.map((p) => p.coverId))
-    } else {
-        playlistResults.value = []
-        totals.value.playlist = 0
-        console.error('[search] playlist failed:', playlist.reason)
-    }
-    loading.value = { track: false, album: false, artist: false, playlist: false }
 }
+
+/* ==================== 专辑/歌手/歌单 Tab：网格触底加载 ==================== */
+
+type GridTab = 'album' | 'artist' | 'playlist'
+
+const gridEls: Record<GridTab, HTMLElement | null> = { album: null, artist: null, playlist: null }
+
+function pagerOf(tab: GridTab) {
+    return tab === 'album' ? albumPager : tab === 'artist' ? artistPager : playlistPager
+}
+
+/** 模板 :ref 回调：记录当前网格滚动容器 */
+function setGridRef(tab: GridTab) {
+    return (el: unknown) => {
+        gridEls[tab] = (el as HTMLElement | null) ?? null
+    }
+}
+
+/** 距底部 200px 内 → 拉下一页 */
+function maybeLoadMoreTab(tab: GridTab) {
+    const pager = pagerOf(tab)
+    if (pager.loading.value || pager.loadingMore.value || !pager.hasMore.value) return
+    if (isNearBottom(gridEls[tab])) void pager.loadMore()
+}
+
+/* 切换 Tab / 追加数据后补一次检测（结果不足一屏时自动续拉） */
+watch(
+    [activeTab, () => albumResults.value.length, () => artistResults.value.length, () => playlistResults.value.length],
+    () => {
+        if (activeTab.value === 'track') return
+        void nextTick(() => maybeLoadMoreTab(activeTab.value as GridTab))
+    },
+    { flush: 'post' },
+)
 
 /* q 变化（顶栏重新搜索、建议点击）→ 重载；仅 tab 切换（query 引用变但 q 不变）不重载 */
 watch(
@@ -283,6 +334,11 @@ function loadCovers(coverIds: (string | undefined)[]) {
         })
     }
 }
+
+/* 专辑/歌手/歌单封面：数据变化（首屏或触底追加）即补拉 */
+watch(albumResults, (list) => loadCovers(list.map((a) => a.coverId)))
+watch(artistResults, (list) => loadCovers(list.map((a) => a.coverId)))
+watch(playlistResults, (list) => loadCovers(list.map((p) => p.coverId)))
 
 /* 曲目封面取自身或专辑 coverId，按 guid 记录 */
 watch(trackResults, (tracks) => {
@@ -443,13 +499,17 @@ function artistStats(a: Artist): string {
 
 <style scoped>
 .search-view {
+    display: flex;
     width: 100%;
     height: 100%;
+    flex-direction: column;
     overflow: hidden;
 }
 
 .search-content {
     display: flex;
+    min-height: 0;
+    flex: 1;
     flex-direction: column;
     gap: 20px;
     padding: 20px 40px 40px;
@@ -922,13 +982,27 @@ function artistStats(a: Artist): string {
     display: grid;
     grid-template-columns: repeat(auto-fill, 184px);
     gap: 16px;
+    /* 结果网格自身滚动（歌曲 tab 由表格内部滚动）+ 触底加载 */
+    flex: 1;
+    min-height: 0;
+    align-content: start;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 /* 专辑卡网格（184px 小卡，封面与卡片同宽）；align-items:start 消除 grid 拉伸出的底部空白 */
 .card-grid--album {
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
     gap: 16px;
-    align-items: start;
+    /* 网格自身滚动（歌曲 tab 由表格内部滚动） */
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 .card-grid--artist {
@@ -1209,5 +1283,10 @@ function artistStats(a: Artist): string {
     width: 140px;
     height: 140px;
     border-radius: 999px;
+}
+
+.fill-table {
+    flex: 1;
+    min-height: 0;
 }
 </style>

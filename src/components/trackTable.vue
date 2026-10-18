@@ -21,6 +21,7 @@ import type { DropdownItem } from './DropdownMenu.vue'
 import { fetchCoverUrl, getCachedPlaylists, COVER_SIZE } from '../api/music'
 import type { EntityRef, Playlist, Track } from '../api/models'
 import { buildTrackMenuItems } from '../utils/trackMenu'
+import { SCROLL_THRESHOLD } from '../utils/paging'
 
 import Play from '../assets/iconfont/play.svg?raw'
 import Favorite from '../assets/iconfont/favorite.svg?raw'
@@ -41,6 +42,16 @@ const props = withDefaults(
         showFavoriteColumn?: boolean
         emptyText?: string
         skeletonCount?: number
+        /** 还有下一页（触底加载；false 时不发 load-more） */
+        hasMore?: boolean
+        /** 正在加载下一页（避免重复触发） */
+        loadingMore?: boolean
+        /**
+         * 数据源标识：变化时列表回到顶部。
+         * 触底追加数据不能回顶，所以不再监听 tracks 本身；排序切换 / 换歌手 / 换风格
+         * / 换专辑 / 换搜索词等「整列表替换」场景由页面把它拼进这个 key。
+         */
+        resetKey?: string | number
     }>(),
     {
         loading: false,
@@ -51,6 +62,9 @@ const props = withDefaults(
         showFavoriteColumn: false,
         emptyText: '暂无内容',
         skeletonCount: 10,
+        hasMore: false,
+        loadingMore: false,
+        resetKey: '',
     },
 )
 
@@ -62,6 +76,8 @@ const emit = defineEmits<{
     'toggle-select-all': []
     'context-menu': [event: MouseEvent, track: Track]
     'menu-select': [item: DropdownItem, track: Track]
+    /** 距底部 200px 内（虚拟滚动按行高换算）→ 请求下一页 */
+    'load-more': []
 }>()
 
 const allSelected = computed(
@@ -99,7 +115,28 @@ onBeforeUnmount(() => {
 
 function onBodyScroll(payload: { scrollTop: number }) {
     bodyScrollTop.value = payload.scrollTop
+    maybeLoadMore()
 }
+
+/* ==================== 触底加载（阈值 200px，按虚拟内容高度换算） ==================== */
+
+/**
+ * 剩余可滚动距离 = 全部行的虚拟总高 − 当前滚动位置 − 视口高。
+ * 小于阈值即认为「快触底」，通知页面拉下一页；页面自身用 loadingMore 防重入。
+ * 列表总高不足一屏时剩余为负，也会触发——正好自动把视口填满。
+ */
+function maybeLoadMore() {
+    if (!props.hasMore || props.loading || props.loadingMore) return
+    const contentH = props.tracks.length * ROW_H
+    if (contentH - bodyScrollTop.value - viewportH.value <= SCROLL_THRESHOLD) emit('load-more')
+}
+
+/* 数据追加 / 视口变化后补一次检测（首屏数据不足一屏、或窗口放大） */
+watch(
+    [() => props.tracks.length, () => props.hasMore, () => props.loadingMore, viewportH],
+    () => void nextTick(maybeLoadMore),
+    { flush: 'post' },
+)
 
 const startIndex = computed(() => Math.max(0, Math.floor(bodyScrollTop.value / ROW_H) - OVERSCAN))
 const endIndex = computed(() =>
@@ -115,15 +152,37 @@ const windowItems = computed(() => {
     return rows
 })
 
-/** 数据/筛选变化时回到顶部 */
+/** 数据源切换（排序 / 换歌手 / 换风格 / 换专辑 / 换搜索词）→ 回到顶部。
+ *  注意不能监听 tracks：触底追加会换数组引用，那样子列表每加载一页就跳回顶部。 */
 watch(
-    () => props.tracks,
+    () => props.resetKey,
     () => {
         bodyScrollTop.value = 0
         void nextTick(() => scrollbarRef.value?.setScrollTop(0))
     },
-    { deep: false },
 )
+
+/* ==================== 行交互（事件委托：全表 1 个监听，避免每行绑定） ==================== */
+
+function trackFromEvent(e: MouseEvent): Track | null {
+    const el = (e.target as HTMLElement | null)?.closest('.track-row-slot')
+    const guid = el?.getAttribute('data-guid')
+    if (!guid) return null
+    return props.tracks.find((t) => t.guid === guid) ?? null
+}
+
+function onBodyClick(e: MouseEvent) {
+    // 行内按钮（选择圈/收藏/更多/播放）均已 stop 传播，这里只会命中行空白区域
+    const track = trackFromEvent(e)
+    if (!track) return
+    if (props.selectionMode) emit('toggle-select', track.guid)
+    else emit('play', track)
+}
+
+function onBodyContextMenu(e: MouseEvent) {
+    const track = trackFromEvent(e)
+    if (track) emit('context-menu', e, track)
+}
 
 /* ==================== 行尾「更多」菜单（全表单例） ==================== */
 
@@ -149,10 +208,11 @@ const rowMenuItems = computed<DropdownItem[]>(() =>
 
 async function openRowMenu(e: MouseEvent, track: Track) {
     e.stopPropagation()
-    rowMenuTrack.value = track
-    await nextTick()
+    // 注意：await 之后 e.currentTarget 会被浏览器清空，必须先行取值
     const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect()
     if (!rect) return
+    rowMenuTrack.value = track
+    await nextTick()
     rowMenuRef.value?.openAt(rect.right, rect.bottom + 4, 'right')
 }
 
@@ -246,7 +306,8 @@ function fmtFormat(t: Track): string {
         </div>
 
         <!-- 表格体：内部滚动 + 虚拟窗口渲染 -->
-        <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll">
+        <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll"
+            @click="onBodyClick" @contextmenu.prevent="onBodyContextMenu">
             <template v-if="loading">
                 <div v-for="i in skeletonCount" :key="`sk-${i}`" class="track-row track-row--skeleton"
                     aria-hidden="true">
@@ -268,13 +329,12 @@ function fmtFormat(t: Track): string {
             <div v-else-if="tracks.length === 0" class="block-empty">{{ emptyText }}</div>
             <div v-else class="track-body-virtual" :style="{ height: `${tracks.length * ROW_H}px` }">
                 <div v-for="item in windowItems" :key="item.track.guid" class="track-row-slot"
-                    :style="{ transform: `translateY(${item.top}px)` }">
+                    :data-guid="item.track.guid" :style="{ transform: `translateY(${item.top}px)` }">
                     <div class="track-row" :class="{
                         'is-select-mode': selectionMode,
                         'has-fav-col': !selectionMode && showFavoriteColumn,
                         'is-selected': selectionMode && selectedIds.has(item.track.guid),
-                    }" @click="selectionMode ? emit('toggle-select', item.track.guid) : emit('play', item.track)"
-                        @contextmenu.prevent="emit('context-menu', $event, item.track)">
+                    }">
                         <span class="col-index">
                             <template v-if="selectionMode">
                                 <button type="button" class="select-circle"
@@ -339,13 +399,23 @@ function fmtFormat(t: Track): string {
             </div>
         </Scrollbar>
 
-        <!-- 行尾「更多」菜单（全表单例） -->
-        <DropdownMenu ref="rowMenuRef" :items="rowMenuItems" placement="bottom-end" :min-width="180"
-            @select="onRowMenuSelect" @before-open="loadPlaylists" />
+        <!-- 行尾「更多」菜单（全表单例；触发器隐藏，仅复用弹层） -->
+        <DropdownMenu ref="rowMenuRef" class="row-menu-singleton" :items="rowMenuItems" placement="bottom-end"
+            :min-width="180" @select="onRowMenuSelect" @before-open="loadPlaylists">
+            <span />
+        </DropdownMenu>
     </div>
 </template>
 
 <style scoped>
+/* 单例菜单触发器：不占布局（弹层 Teleport 到 body） */
+.row-menu-singleton {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
 .track-table {
     display: flex;
     flex-direction: column;

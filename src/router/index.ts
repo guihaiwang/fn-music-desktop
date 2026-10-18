@@ -30,7 +30,11 @@ const router = createRouter({
         { path: 'library', name: 'home-library', component: () => import("../views/home/libraryView.vue") },
         { path: 'playlists/:playlistId', name: 'home-playlists', component: () => import("../views/home/playlistsView.vue") },
         { path: 'settings', name: 'home-settings', component: () => import("../views/home/settingsView.vue") },
-        { path: 'search', name: 'home-search', component: () => import("../views/home/searchView.vue") },
+        {
+          path: "search",
+          name: "home-search",
+          component: () => import("../views/home/searchView.vue"),
+        },
       ]
     },
     { path: "/:pathMatch(.*)*", redirect: "/" },

@@ -55,8 +55,9 @@
 
                 <!-- 曲目表格（公共组件） -->
                 <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                    :selected-ids="selectedIds" :total="tracks.length" empty-text="暂无播放记录" @play="playTrack"
-                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
+                    :selected-ids="selectedIds" :total="recentTotal ?? tracks.length" :has-more="hasMore"
+                    :loading-more="loadingMore" reset-key="recent" empty-text="暂无播放记录" @play="playTrack"
+                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @load-more="loadMore"
                     @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
             </div>
 
@@ -83,6 +84,7 @@ import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import Multiple from '../../assets/iconfont/multiple.svg?raw'
@@ -94,24 +96,20 @@ const CLOCK_PATH =
     'M35.9985 5.99854C52.5671 5.99854 65.9985 19.43 65.9985 35.9985C65.9985 52.5671 52.5671 65.9985 35.9985 65.9985C19.43 65.9985 5.99854 52.5671 5.99854 35.9985C5.99854 19.43 19.43 5.99854 35.9985 5.99854ZM36.0024 19.8003C34.5113 19.8001 33.3024 21.0093 33.3022 22.5005L33.3003 35.688V36.7798L34.0591 37.5649L43.0591 46.8765C44.0954 47.9481 45.8044 47.9778 46.8765 46.9419C47.9485 45.9058 47.9775 44.1968 46.9419 43.1245L38.7007 34.5972L38.7017 22.5005C38.7017 21.0097 37.4931 19.8009 36.0024 19.8003Z'
 const GLYPH_FILL = 'rgba(255, 255, 255, 0.5)'
 
-/* ==================== 数据 ==================== */
+/* ==================== 数据（分页 + 触底加载） ==================== */
 
-const tracks = ref<Track[]>([])
-const loading = ref(true)
-
-async function loadRecent() {
-    loading.value = true
-    try {
-        const resp = await playHistoryApi.list({ page: 1, size: 100 })
-        tracks.value = resp?.list ?? []
-    } catch (e) {
-        console.error('[recent] load failed:', e)
-        tracks.value = []
-        message.error(e instanceof ApiError ? e.message : '加载最近播放失败')
-    } finally {
-        loading.value = false
-    }
-}
+const {
+    items: tracks,
+    total: recentTotal,
+    loading,
+    loadingMore,
+    hasMore,
+    reload: loadRecent,
+    loadMore,
+} = usePagedList<Track>({
+    fetchPage: (page, size) => playHistoryApi.list({ page, size }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载最近播放失败'),
+})
 
 void loadRecent()
 

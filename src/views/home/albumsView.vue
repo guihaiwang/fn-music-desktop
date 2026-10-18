@@ -1,6 +1,5 @@
 <template>
     <div class="albums-view">
-        <Scrollbar>
             <div class="albums-content">
                 <!-- 头部：标题/数量 + 右上排序（下拉菜单，对齐原版） -->
                 <div class="albums-header">
@@ -15,43 +14,51 @@
                     </DropdownMenu>
                 </div>
 
-                <!-- 专辑网格（复刻搜索页专辑卡样式） -->
-                <div class="albums-grid">
+                <!-- 专辑网格（虚拟滚动：按行渲染可视窗口，卡片宽度 180–220 自适应） -->
+                <Scrollbar ref="scrollRef" class="albums-scroll" @scroll="onGridScroll">
                     <template v-if="loading">
-                        <div v-for="i in 10" :key="`sk-${i}`" class="album-skeleton" aria-hidden="true">
-                            <span class="sk sk-square skeleton-shimmer"></span>
-                            <span class="sk sk-line skeleton-shimmer" style="width: 72%"></span>
-                            <span class="sk sk-line skeleton-shimmer" style="width: 46%"></span>
+                        <div class="albums-skeleton">
+                            <div v-for="i in 10" :key="`sk-${i}`" class="album-skeleton" aria-hidden="true">
+                                <span class="sk sk-square skeleton-shimmer"></span>
+                                <span class="sk sk-line skeleton-shimmer" style="width: 72%"></span>
+                                <span class="sk sk-line skeleton-shimmer" style="width: 46%"></span>
+                            </div>
                         </div>
                     </template>
-                    <template v-else>
-                        <AlbumCard v-for="al in sortedAlbums" :key="al.guid" :album="al" @open="openAlbum"
-                            @play="playAlbum" />
-                        <div v-if="albums.length === 0" class="block-empty">暂无专辑</div>
-                    </template>
-                </div>
+                    <div v-else-if="albums.length === 0" class="block-empty">暂无专辑</div>
+                    <div v-else class="albums-virtual" :style="{ height: `${totalH}px` }">
+                        <div v-for="row in visibleRows" :key="row.index" class="album-row"
+                            :style="{ transform: `translateY(${row.index * rowH}px)` }">
+                            <AlbumCard v-for="al in row.items" :key="al.guid" :album="al" class="album-slot"
+                                :style="{ width: `${cardW}px`, flex: 'none', maxWidth: 'none' }" @open="openAlbum"
+                                @play="playAlbum" />
+                        </div>
+                    </div>
+                </Scrollbar>
             </div>
-        </Scrollbar>
     </div>
 </template>
 
 <script setup lang="ts">
 /**
  * 专辑页：标题「专辑」+ 共 N 张专辑 + 右上排序下拉 + 专辑卡网格。
- * - 排序（对齐原版菜单）：按更新日期（默认，保持服务端顺序）/ 按发行年份 / 按专辑名 / 按歌手名 / 按歌曲数 + 升降序
+ * - 排序走服务端 sort 参数（字段名对齐接口）：
+ *   更新日期 newTrackAddedAt / 发行年份 releaseYear / 专辑名 name / 歌手名 artistName / 歌曲数 trackCount
+ *   + 方向 asc|desc；切换排序 → 页码归 1 重新查询，列表回顶部
+ * - 分页 + 触底加载：距底部 200px 内追加下一页（虚拟滚动按行高换算）
  * - 卡片复用公共 AlbumCard（与搜索页 / 歌手页专辑列表一致）
- * - 数据：albumApi.list（size 500 全量，页面内前端排序）
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { albumApi } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
-import Scrollbar from '../../components/Scrollbar.vue'
 import DropdownMenu from '../../components/DropdownMenu.vue'
+import Scrollbar from '../../components/Scrollbar.vue'
 import AlbumCard from '../../components/albumCard.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album } from '../../api/models'
+import { SCROLL_THRESHOLD, usePagedList } from '../../utils/paging'
 
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
 
@@ -59,54 +66,54 @@ import SortIcon from '../../assets/iconfont/sort.svg?raw'
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
-/* ==================== 数据 ==================== */
+/* ==================== 排序（服务端 sort 参数） ==================== */
 
 const router = useRouter()
 
-const albums = ref<Album[]>([])
-const total = ref<number | null>(null)
-const loading = ref(true)
+/** 排序字段 = 接口 sort 的字段名 */
+type AlbumSortField = 'newTrackAddedAt' | 'releaseYear' | 'name' | 'artistName' | 'trackCount'
 
-/** 服务端返回的原始顺序（「按更新日期」= 恢复该顺序） */
-const baseOrder = ref<Map<string, number>>(new Map())
+const sortField = ref<AlbumSortField>('newTrackAddedAt')
+const sortOrder = ref<'asc' | 'desc'>('desc')
 
-async function loadAlbums() {
-    loading.value = true
-    try {
-        const resp = await albumApi.list({ page: 1, size: 500 })
-        albums.value = resp?.list ?? []
-        total.value = resp?.total ?? albums.value.length
-        baseOrder.value = new Map(albums.value.map((a, i) => [a.guid, i]))
-    } catch (e) {
-        console.error('[albums] load failed:', e)
-        albums.value = []
-        total.value = 0
-        message.error(e instanceof ApiError ? e.message : '加载专辑失败')
-    } finally {
-        loading.value = false
-    }
-}
+/** 排序标识：变化时网格回到顶部 */
+const sortKey = computed(() => `${sortField.value}|${sortOrder.value}`)
+
+/* ==================== 数据（分页 + 触底加载） ==================== */
+
+const {
+    items: albums,
+    total,
+    loading,
+    loadingMore,
+    hasMore,
+    reload: loadAlbums,
+    loadMore,
+} = usePagedList<Album>({
+    fetchPage: (page, size) =>
+        albumApi.list({ page, size, sort: { field: sortField.value, order: sortOrder.value } }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载专辑失败'),
+})
 
 void loadAlbums()
 
-/* ==================== 排序 ==================== */
-
-const sortField = ref<'updatedAt' | 'releaseYear' | 'title' | 'artist' | 'trackCount'>('updatedAt')
-const sortOrder = ref<'asc' | 'desc'>('desc')
-
 const sortMenuItems = computed<DropdownItem[]>(() => [
     {
-        key: 'field:updatedAt',
+        key: 'field:newTrackAddedAt',
         label: '按更新日期',
-        icon: sortField.value === 'updatedAt' ? CheckIcon : CheckIconGhost,
+        icon: sortField.value === 'newTrackAddedAt' ? CheckIcon : CheckIconGhost,
     },
     {
         key: 'field:releaseYear',
         label: '按发行年份',
         icon: sortField.value === 'releaseYear' ? CheckIcon : CheckIconGhost,
     },
-    { key: 'field:title', label: '按专辑名', icon: sortField.value === 'title' ? CheckIcon : CheckIconGhost },
-    { key: 'field:artist', label: '按歌手名', icon: sortField.value === 'artist' ? CheckIcon : CheckIconGhost },
+    { key: 'field:name', label: '按专辑名', icon: sortField.value === 'name' ? CheckIcon : CheckIconGhost },
+    {
+        key: 'field:artistName',
+        label: '按歌手名',
+        icon: sortField.value === 'artistName' ? CheckIcon : CheckIconGhost,
+    },
     {
         key: 'field:trackCount',
         label: '按歌曲数',
@@ -117,38 +124,123 @@ const sortMenuItems = computed<DropdownItem[]>(() => [
     { key: 'order:desc', label: '降序', icon: sortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
 ])
 
+/** 切换排序：更新参数后按新排序重新查询第一页（服务端排序，必须重查） */
 function onSortSelect(item: DropdownItem) {
     if (item.key.startsWith('field:')) {
-        sortField.value = item.key.slice(6) as typeof sortField.value
+        const field = item.key.slice(6) as AlbumSortField
+        if (field === sortField.value) return
+        sortField.value = field
+    } else if (item.key.startsWith('order:')) {
+        const order = item.key.slice(6) as 'asc' | 'desc'
+        if (order === sortOrder.value) return
+        sortOrder.value = order
+    } else {
         return
     }
-    if (item.key.startsWith('order:')) {
-        sortOrder.value = item.key.slice(6) as 'asc' | 'desc'
+    void loadAlbums()
+}
+
+/* ==================== 虚拟滚动（按行窗口渲染，Scrollbar 组件承载） ==================== */
+
+const GAP = 20
+/** 无明显卡片可测量时的兜底文字区高度（专辑名 + 歌手名 + 间距） */
+const TEXT_H_FALLBACK = 61
+const TARGET_W = 210
+const OVERSCAN_ROWS = 3
+
+const scrollRef = ref<InstanceType<typeof Scrollbar> | null>(null)
+const gridW = ref(0)
+const viewportH = ref(600)
+const scrollTop = ref(0)
+const cardH = ref(0)
+let ro: ResizeObserver | null = null
+
+function scrollEl(): HTMLElement | undefined {
+    return scrollRef.value?.$el as HTMLElement | undefined
+}
+
+function refreshMetrics() {
+    const el = scrollEl()
+    if (!el) return
+    gridW.value = el.clientWidth
+    viewportH.value = el.clientHeight || 600
+}
+
+/** 实测卡片高度（避免常量估算在长列表中累积误差，导致滚动高度不准） */
+function measureCard() {
+    const el = scrollEl()?.querySelector('.album-card') as HTMLElement | null
+    if (el && el.offsetHeight > 0) cardH.value = el.offsetHeight
+}
+
+onMounted(() => {
+    refreshMetrics()
+    const el = scrollEl()
+    if (el && typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+            refreshMetrics()
+            void nextTick(measureCard)
+        })
+        ro.observe(el)
     }
+    void nextTick(measureCard)
+})
+
+onBeforeUnmount(() => {
+    ro?.disconnect()
+    ro = null
+})
+
+function onGridScroll(payload: { scrollTop: number }) {
+    scrollTop.value = payload.scrollTop
+    maybeLoadMore()
 }
 
-function artistNameOf(al: Album): string {
-    return (al.artists ?? []).map((x) => x.name).filter(Boolean).join('/') || '未知歌手'
+/* 触底加载：剩余滚动距离（虚拟总高 − 已滚 − 视口）≤ 200px 时拉下一页 */
+function maybeLoadMore() {
+    if (!hasMore.value || loading.value || loadingMore.value) return
+    if (totalH.value - scrollTop.value - viewportH.value <= SCROLL_THRESHOLD) void loadMore()
 }
 
-const sortedAlbums = computed(() => {
-    const factor = sortOrder.value === 'asc' ? 1 : -1
-    return [...albums.value].sort((a, b) => {
-        switch (sortField.value) {
-            case 'releaseYear':
-                // 按发行年份：originalReleaseYear
-                return ((a.originalReleaseYear ?? 0) - (b.originalReleaseYear ?? 0)) * factor
-            case 'title':
-                return a.name.localeCompare(b.name, 'zh') * factor
-            case 'artist':
-                return artistNameOf(a).localeCompare(artistNameOf(b), 'zh') * factor
-            case 'trackCount':
-                return ((a.trackCount ?? 0) - (b.trackCount ?? 0)) * factor
-            default:
-                // 按更新日期：服务端原始顺序（后端默认按更新日期返回）
-                return ((baseOrder.value.get(a.guid) ?? 0) - (baseOrder.value.get(b.guid) ?? 0)) * factor
-        }
-    })
+/* 追加数据 / 行数变化 / 视口变化后补一次检测（首屏不足一屏时自动续拉） */
+watch([() => albums.value.length, hasMore, loadingMore, viewportH], () => void nextTick(maybeLoadMore), {
+    flush: 'post',
+})
+
+/** 列数：以目标卡宽 210 计算（卡宽落在 180–220 区间） */
+const cols = computed(() => {
+    const w = gridW.value
+    if (!w) return 4
+    return Math.max(1, Math.round((w + GAP) / (TARGET_W + GAP)))
+})
+
+const cardW = computed(() =>
+    Math.max(180, Math.floor((gridW.value - GAP * (cols.value - 1)) / cols.value)),
+)
+
+const rowH = computed(() => (cardH.value || cardW.value + TEXT_H_FALLBACK) + GAP)
+const rowCount = computed(() => Math.ceil(albums.value.length / cols.value))
+const totalH = computed(() => Math.max(0, rowCount.value * rowH.value - GAP))
+
+const startRow = computed(() => Math.max(0, Math.floor(scrollTop.value / rowH.value) - OVERSCAN_ROWS))
+const endRow = computed(() =>
+    Math.min(rowCount.value, Math.ceil((scrollTop.value + viewportH.value) / rowH.value) + OVERSCAN_ROWS),
+)
+
+const visibleRows = computed(() => {
+    const rows: { index: number; items: Album[] }[] = []
+    for (let r = startRow.value; r < endRow.value; r++) {
+        rows.push({ index: r, items: albums.value.slice(r * cols.value, (r + 1) * cols.value) })
+    }
+    return rows
+})
+
+/* 列数 / 数据变化后重新测量卡高（DOM 更新完成后） */
+watch([cols, () => albums.value.length], () => void nextTick(measureCard), { flush: 'post' })
+
+/** 排序切换 / 列数变化时回到顶部（触底追加不回顶） */
+watch([sortKey, cols], () => {
+    scrollTop.value = 0
+    void nextTick(() => scrollRef.value?.setScrollTop(0))
 })
 
 /* ==================== 交互（详情页后续接入） ==================== */
@@ -164,13 +256,17 @@ function playAlbum(album: Album) {
 
 <style scoped>
 .albums-view {
+    display: flex;
     width: 100%;
     height: 100%;
+    flex-direction: column;
     overflow: hidden;
 }
 
 .albums-content {
     display: flex;
+    min-height: 0;
+    flex: 1;
     flex-direction: column;
     gap: 20px;
     padding: 20px 40px 40px;
@@ -234,10 +330,36 @@ function playAlbum(album: Album) {
 }
 
 /* 专辑网格（5 列，卡样式由 AlbumCard 提供） */
-.albums-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 20px 20px;
+/* 虚拟滚动容器（Scrollbar 组件：自绘滚动条，滑块最小 24px） */
+.albums-scroll {
+    min-height: 0;
+    flex: 1;
+}
+
+.albums-virtual {
+    position: relative;
+}
+
+.album-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    gap: 20px;
+}
+
+/* 虚拟行内卡片：宽度由行内联样式控制（列宽自适应 180–220） */
+.album-slot :deep(.album-card) {
+    flex: none;
+    max-width: none;
+}
+
+/* 骨架（loading 时普通流换行） */
+.albums-skeleton {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
 }
 
 /* 骨架 */

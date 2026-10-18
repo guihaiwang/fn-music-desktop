@@ -51,9 +51,11 @@
 
                 <!-- 歌曲表（公共组件，收藏列常显） -->
                 <TrackTable class="fill-table" :tracks="sortedTracks" :loading="loading" :selection-mode="selectionMode"
-                    :selected-ids="selectedIds" :total="album?.trackCount ?? tracks.length"
+                    :selected-ids="selectedIds" :total="trackTotal ?? album?.trackCount ?? tracks.length"
+                    :has-more="hasMore" :loading-more="loadingMore"
+                    :reset-key="`${albumId}|${sortField}|${sortOrder}`"
                     :show-favorite-column="true" empty-text="该专辑暂无歌曲" @play="playTrack"
-                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
+                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @load-more="loadMore"
                     @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu"
                     @menu-select="onMenuSelect" />
             </div>
@@ -81,6 +83,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import Multiple from '../../assets/iconfont/multiple.svg?raw'
@@ -95,29 +98,37 @@ const props = defineProps<{ albumId: string }>()
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
-/* ==================== 数据 ==================== */
+/* ==================== 数据（专辑信息 + 曲目分页/触底加载） ==================== */
 
 const album = ref<Album | null>(null)
 const cover = ref<string | null>(null)
-const tracks = ref<Track[]>([])
-const loading = ref(true)
+
+const {
+    items: tracks,
+    total: trackTotal,
+    loading,
+    loadingMore,
+    hasMore,
+    reload: loadTracks,
+    loadMore,
+} = usePagedList<Track>({
+    // 单张专辑曲目通常一页即可（用户指定 size 120），超出才触底追加
+    pageSize: 120,
+    fetchPage: (page, size) => trackApi.albumDetailList({ albumGUID: props.albumId, page, size }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载专辑详情失败'),
+})
 
 async function loadDetail() {
-    loading.value = true
+    album.value = null
+    cover.value = null
+    void loadTracks()
     try {
-        const [detail, page] = await Promise.all([
-            albumApi.detail({ guid: props.albumId }).catch(() => null),
-            trackApi.albumDetailList({ albumGUID: props.albumId, page: 1, size: 120 }),
-        ])
-        album.value = detail ?? null
-        tracks.value = page?.list ?? []
-        cover.value = album.value?.coverId ? await fetchCoverUrl(album.value.coverId, COVER_SIZE.Medium) : null
+        album.value = (await albumApi.detail({ guid: props.albumId }).catch(() => null)) ?? null
+        cover.value = album.value?.coverId
+            ? await fetchCoverUrl(album.value.coverId, COVER_SIZE.Medium)
+            : null
     } catch (e) {
-        console.error('[album-detail] load failed:', e)
-        tracks.value = []
-        message.error(e instanceof ApiError ? e.message : '加载专辑详情失败')
-    } finally {
-        loading.value = false
+        console.error('[album-detail] load album failed:', e)
     }
 }
 

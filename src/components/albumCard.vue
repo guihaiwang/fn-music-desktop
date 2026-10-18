@@ -67,8 +67,10 @@ const artistsText = computed(() => {
 <style scoped>
 .album-card {
     display: flex;
-    width: 100%;
-    min-width: 0;
+    /* 宽度 180–220 之间弹性：容器为 flex-wrap，卡片按剩余空间拉伸但不超过 220 */
+    flex: 1 1 180px;
+    min-width: 180px;
+    max-width: 220px;
     flex-direction: column;
     gap: 6px;
     border: 0;

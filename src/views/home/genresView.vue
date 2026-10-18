@@ -40,7 +40,6 @@
 
         <!-- 右侧：选中风格详情（头部 + 歌曲表） -->
         <section class="genres-main">
-            <Scrollbar>
                 <div class="main-content">
                     <div class="detail-header">
                         <div class="detail-info">
@@ -91,13 +90,14 @@
                         </div>
                     </div>
 
-                    <TrackTable :tracks="sortedTracks" :loading="tracksLoading" :selection-mode="selectionMode"
-                        :selected-ids="selectedIds" :total="active?.trackCount ?? 0" :show-favorite-column="true"
+                    <TrackTable class="fill-table" :tracks="sortedTracks" :loading="tracksLoading" :selection-mode="selectionMode"
+                        :selected-ids="selectedIds" :total="trackTotal ?? active?.trackCount ?? 0"
+                        :has-more="hasMore" :loading-more="loadingMore"
+                        :reset-key="`${activeGuid}|${sortField}|${sortOrder}`" :show-favorite-column="true"
                         empty-text="该风格下暂无歌曲" @play="playTrack" @toggle-favorite="toggleFavorite"
-                        @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll"
+                        @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @load-more="loadMore"
                         @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
                 </div>
-            </Scrollbar>
         </section>
 
         <!-- 行右键菜单 -->
@@ -124,6 +124,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Genre, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
@@ -208,8 +209,20 @@ void loadGenres()
 /* ==================== 右栏：选中风格详情 ==================== */
 
 const active = ref<Genre | null>(null)
-const tracks = ref<Track[]>([])
-const tracksLoading = ref(false)
+
+const {
+    items: tracks,
+    total: trackTotal,
+    loading: tracksLoading,
+    loadingMore,
+    hasMore,
+    reload: loadTracks,
+    loadMore,
+} = usePagedList<Track>({
+    fetchPage: (page, size) =>
+        trackApi.genreDetailList({ genreGUID: activeGuid.value ?? '', page, size }),
+    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载风格详情失败'),
+})
 
 /* 批量选择模式 */
 const selectionMode = ref(false)
@@ -288,21 +301,14 @@ const sortedTracks = computed(() => {
 async function selectGenre(genre: Genre) {
     if (!genre) return
     activeGuid.value = genre.guid
-    tracksLoading.value = true
+    void loadTracks()
+    active.value = genre
     try {
-        const [detail, page] = await Promise.all([
-            genreApi.detail({ guid: genre.guid }).catch(() => null),
-            trackApi.genreDetailList({ genreGUID: genre.guid, page: 1, size: 300 }),
-        ])
-        active.value = detail ?? genre
-        tracks.value = page?.list ?? []
+        const detail = await genreApi.detail({ guid: genre.guid }).catch(() => null)
+        // 快速切换时丢弃过期响应（activeGuid 已指向别的风格）
+        if (activeGuid.value === genre.guid) active.value = detail ?? genre
     } catch (e) {
         console.error('[genres] load detail failed:', e)
-        active.value = genre
-        tracks.value = []
-        message.error(e instanceof ApiError ? e.message : '加载风格详情失败')
-    } finally {
-        tracksLoading.value = false
     }
 }
 
@@ -526,13 +532,18 @@ function playTrack(track: Track) {
 /* ==================== 右栏 ==================== */
 
 .genres-main {
+    display: flex;
     min-width: 0;
+    min-height: 0;
     flex: 1;
+    flex-direction: column;
     overflow: hidden;
 }
 
 .main-content {
     display: flex;
+    min-height: 0;
+    flex: 1;
     flex-direction: column;
     gap: 20px;
     padding: 24px 0 40px 32px;
@@ -687,5 +698,10 @@ function playTrack(track: Track) {
     display: block;
     width: 100%;
     height: 100%;
+}
+
+.fill-table {
+    flex: 1;
+    min-height: 0;
 }
 </style>

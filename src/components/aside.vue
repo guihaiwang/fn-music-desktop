@@ -33,18 +33,16 @@
                     </div>
                 </div>
                 <div class="playlist-list">
-                    <DropdownMenu v-for="pl in playlists" :key="pl.guid" trigger="contextmenu" stretch
-                        :items="contextItems" @before-open="onMenuBeforeOpen(pl)" @select="onContextSelect">
-                        <div class="playlist-item"
-                            :class="{ 'active': pl.guid == $route.params.playlistId && $route.name == 'home-playlists' }"
-                            :title="pl.name" @click="handlePlaylistClick(pl)">
-                            <img v-if="pl.coverId && coverUrls[pl.coverId]" class="playlist-cover"
-                                :src="coverUrls[pl.coverId]" alt="" loading="lazy" decoding="async" draggable="false" />
-                            <Transition name="aside">
-                                <span class="playlist-name" v-show="!isCollapsed">{{ pl.name }}</span>
-                            </Transition>
-                        </div>
-                    </DropdownMenu>
+                    <div class="playlist-item" v-for="pl in playlists" :key="pl.guid" :data-guid="pl.guid"
+                        :class="{ 'active': pl.guid == $route.params.playlistId && $route.name == 'home-playlists' }"
+                        :title="pl.name" @click="handlePlaylistClick(pl)"
+                        @contextmenu.prevent="openPlaylistMenu($event, pl)">
+                        <img v-if="pl.coverId && coverUrls[pl.coverId]" class="playlist-cover"
+                            :src="coverUrls[pl.coverId]" alt="" loading="lazy" decoding="async" draggable="false" />
+                        <Transition name="aside">
+                            <span class="playlist-name" v-show="!isCollapsed">{{ pl.name }}</span>
+                        </Transition>
+                    </div>
                 </div>
             </div>
         </Scrollbar>
@@ -68,6 +66,10 @@
                 </div>
             </Transition>
         </div>
+        <!-- 歌单右键菜单：全列表只渲染这一个实例，右键时按光标定位弹出（避免每行一个菜单组件） -->
+        <DropdownMenu ref="plMenuRef" class="pl-menu-singleton" :items="contextItems" @select="onContextSelect">
+            <span></span>
+        </DropdownMenu>
         <AddPlaylist :open="showAddPlaylist" :edit-playlist="editingPlaylist" @close="onAddClose"
             @created="onPlaylistCreated" @saved="onPlaylistSaved" />
         <ConfirmDialog :open="showDeleteConfirm" title="删除歌单" :description="deleteDescription" confirm-text="删除"
@@ -154,6 +156,9 @@ const contextItems = computed<DropdownItem[]>(() => {
     ]
 })
 
+/** 单例菜单实例：整个歌单列表共用一个，右键时按光标坐标弹出 */
+const plMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
+
 /** 右键打开菜单前：记录目标并拉取歌曲数量 */
 function onMenuBeforeOpen(pl: Playlist) {
     contextPlaylist.value = pl
@@ -168,6 +173,15 @@ function onMenuBeforeOpen(pl: Playlist) {
             if (contextPlaylist.value?.guid === pl.guid) contextCount.value = 0
         }
     })()
+}
+
+/**
+ * 右键某个歌单：先记录目标并把菜单项切到该歌单（同时异步拉歌曲数决定前三项是否禁用），
+ * 再用同一个菜单实例在光标处弹出（openAt 内部 nextTick 后定位，能拿到更新后的菜单尺寸）。
+ */
+function openPlaylistMenu(e: MouseEvent, pl: Playlist) {
+    onMenuBeforeOpen(pl)
+    plMenuRef.value?.openAt(e.clientX, e.clientY)
 }
 
 function onContextSelect(item: DropdownItem) {
@@ -321,6 +335,16 @@ function handleCollapse() {
 </script>
 
 <style scoped>
+/* 歌单右键菜单（单例）：触发器只是定位锚点，必须完全不可见（弹层 Teleport 到 body 由 openAt 定位）。
+   position:absolute 让它脱离 flex 流，不会在侧边栏底部多占一个 gap */
+.pl-menu-singleton {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
 /* 滚动区：撑满侧边栏内容宽度（父级 align-items:flex-start 会让它收缩） */
 .aside-scroll {
     width: 100%;
