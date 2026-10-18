@@ -1,0 +1,488 @@
+<template>
+    <aside ref="rootEl" class="play-queue" :class="{ 'is-open': open }" aria-label="播放列表">
+        <!-- 头部：标题 + 数量 ｜ 清空 / 关闭（padding-top 躲开 App.vue 的 40px 拖拽层） -->
+        <div class="pq-head">
+            <span class="pq-title">播放列表<sup v-if="player.queue.length"
+                    class="pq-count">{{ player.queue.length }}</sup></span>
+            <span class="pq-head-actions">
+                <button type="button" class="pq-icon-btn" title="清空播放列表" aria-label="清空播放列表" tabindex="-1"
+                    :disabled="!player.queue.length" @click="player.clearQueue()">
+                    <span class="icon-slot" v-html="DeleteIcon"></span>
+                </button>
+                <span class="pq-divider"></span>
+                <button type="button" class="pq-icon-btn" title="关闭" aria-label="关闭" tabindex="-1"
+                    @click="emit('update:open', false)">
+                    <span class="icon-slot" v-html="CloseIcon"></span>
+                </button>
+            </span>
+        </div>
+
+        <!-- 队列列表 -->
+        <Scrollbar v-if="player.queue.length" class="pq-scroll">
+            <div class="pq-list">
+                <div v-for="(t, i) in player.queue" :key="`${t.guid}-${i}`" class="pq-row"
+                    :class="{ 'is-current': i === player.index }" :data-index="i" @click="player.playAt(i)"
+                    @contextmenu.prevent="openRowMenu($event, t, i)">
+                    <span class="pq-cover">
+                        <img v-if="covers[t.guid]" :src="covers[t.guid]" alt="" draggable="false" loading="lazy" />
+                        <span v-else class="pq-cover-fallback" v-html="DefaultSongIcon"></span>
+                        <span class="pq-cover-play" aria-hidden="true" v-html="PlayIcon"></span>
+                    </span>
+                    <span class="pq-info">
+                        <span class="pq-name" :title="t.title">{{ t.title }}</span>
+                        <span class="pq-artists" :title="fmtArtists(t)">{{ fmtArtists(t) }}</span>
+                    </span>
+                    <span class="pq-duration">{{ fmtDuration(t.duration) }}</span>
+                    <button type="button" class="pq-remove" :aria-label="`从播放列表移除 ${t.title}`" tabindex="-1"
+                        @click.stop="player.removeAt(i)">
+                        <span class="icon-slot" v-html="DeleteIcon"></span>
+                    </button>
+                </div>
+            </div>
+        </Scrollbar>
+        <div v-else class="pq-empty">播放列表为空</div>
+
+        <!-- 行右键菜单（全列表单例，点击时定位） -->
+        <DropdownMenu ref="rowMenuRef" class="pq-menu-singleton" :items="rowMenuItems" placement="bottom-start"
+            :min-width="180" @select="onRowMenuSelect">
+            <span></span>
+        </DropdownMenu>
+    </aside>
+</template>
+
+<script setup lang="ts">
+/**
+ * 播放列表抽屉（从右滑出，全局挂在底部播放栏上）：
+ * - 头部：标题 + 数量 ｜ 播放模式（顺序/列表循环/单曲循环）/ 清空 / 关闭
+ * - 行：封面（当前曲 hover 浮现播放钮）+ 歌名 + 歌手 + 时长；点击切歌
+ * - 右键菜单：播放 / 添加到收藏 / 添加到歌单（子菜单，走歌单缓存）/ 从播放列表移除
+ */
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { usePlayerStore } from '../stores/player'
+import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists } from '../api/music'
+import Scrollbar from './Scrollbar.vue'
+import DropdownMenu from './DropdownMenu.vue'
+import type { DropdownItem } from './DropdownMenu.vue'
+import type { Playlist, Track } from '../api/models'
+import { toggleTrackFavorite, addTrackToPlaylist, buildPlaylistChildren } from '../utils/trackMenu'
+import { message } from './message/message'
+
+import PlayIcon from '../assets/iconfont/play.svg?raw'
+import CloseIcon from '../assets/iconfont/close.svg?raw'
+import DeleteIcon from '../assets/iconfont/delete.svg?raw'
+import FavoriteIcon from '../assets/iconfont/favorite.svg?raw'
+import UnfavoriteIcon from '../assets/iconfont/unfavorite.svg?raw'
+import PageIcon from '../assets/iconfont/page.svg?raw'
+import DefaultSongIcon from '../assets/iconfont/defaultSong.svg?raw'
+
+const props = defineProps<{ open: boolean }>()
+const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+
+const player = usePlayerStore()
+
+/* ==================== 点击抽屉外部关闭 ====================
+   pointerdown 捕获阶段监听；开抽屉的那次点击通过 data-playlist-toggle 豁免
+   （否则 toggle 的 pointerdown 会立刻把刚开的抽屉关掉） */
+const rootEl = ref<HTMLElement | null>(null)
+
+function onOutsidePointerDown(e: PointerEvent): void {
+    const target = e.target as Element | null
+    if (!target) return
+    if (rootEl.value?.contains(target)) return
+    if (target.closest('[data-playlist-toggle]')) return
+    emit('update:open', false)
+}
+
+watch(
+    () => props.open,
+    (open) => {
+        if (open) {
+            // 等本轮事件循环结束再挂监听，跳过打开抽屉的那次点击
+            setTimeout(() => document.addEventListener('pointerdown', onOutsidePointerDown, true), 0)
+        } else {
+            document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+        }
+    },
+)
+
+onBeforeUnmount(() => {
+    document.removeEventListener('pointerdown', onOutsidePointerDown, true)
+})
+
+/* ==================== 封面加载 ==================== */
+
+const covers = ref<Record<string, string>>({})
+
+function loadCovers(): void {
+    for (const t of player.queue) {
+        if (covers.value[t.guid]) continue
+        const coverId = t.coverId || t.album?.coverId
+        if (!coverId) continue
+        void fetchCoverUrl(coverId, COVER_SIZE.Small).then((url) => {
+            if (url) covers.value[t.guid] = url
+        })
+    }
+}
+
+watch(() => player.queue.map((t) => t.guid).join(','), loadCovers, { immediate: true })
+
+/* ==================== 右键菜单（单例） ==================== */
+
+const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
+const menuTrack = ref<Track | null>(null)
+const menuIndex = ref(-1)
+const playlists = ref<Playlist[]>([])
+
+const rowMenuItems = computed<DropdownItem[]>(() => {
+    const t = menuTrack.value
+    if (!t) return []
+    return [
+        { key: 'play', label: '播放', icon: PlayIcon },
+        {
+            key: 'favorite',
+            label: t.isFavorite ? '取消收藏' : '添加到收藏',
+            icon: t.isFavorite ? UnfavoriteIcon : FavoriteIcon,
+        },
+        {
+            key: 'addToPlaylist',
+            label: '添加到歌单',
+            icon: PageIcon,
+            children: buildPlaylistChildren(playlists.value),
+        },
+        { key: 'remove', label: '从播放列表移除', icon: DeleteIcon, divider: true },
+    ]
+})
+
+function openRowMenu(e: MouseEvent, track: Track, index: number): void {
+    // 注意：await 之后 e.currentTarget 会被清空，先记录坐标
+    const x = e.clientX
+    const y = e.clientY
+    menuTrack.value = track
+    menuIndex.value = index
+    void getCachedPlaylists()
+        .then((list) => {
+            playlists.value = list
+        })
+        .catch(() => {
+            playlists.value = []
+        })
+    void nextTick(() => rowMenuRef.value?.openAt(x, y, 'right'))
+}
+
+async function onRowMenuSelect(item: DropdownItem): Promise<void> {
+    const t = menuTrack.value
+    const idx = menuIndex.value
+    if (!t || idx < 0) return
+    if (item.key === 'play') {
+        void player.playAt(idx)
+        return
+    }
+    if (item.key === 'favorite') {
+        void toggleTrackFavorite(t)
+        return
+    }
+    if (item.key.startsWith('pl:')) {
+        void addTrackToPlaylist(item.key.slice(3), item.label ?? '', t)
+        return
+    }
+    if (item.key === 'createPlaylist') {
+        message.info('请先在左侧歌单列表新建歌单')
+        return
+    }
+    if (item.key === 'remove') {
+        void player.removeAt(idx)
+        return
+    }
+    console.info('[play-queue] menu action:', item.key, t)
+}
+
+/* ==================== 格式化 ==================== */
+
+function fmtArtists(t: Track): string {
+    return (t.artists ?? []).map((a) => a.name).join(' / ')
+}
+
+function fmtDuration(ms: number): string {
+    const s = Math.max(0, Math.round(ms / 1000))
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+</script>
+
+<style scoped>
+.play-queue {
+    position: fixed;
+    top: 64px;
+    right: 0;
+    bottom: 84px;
+    z-index: 60;
+    display: flex;
+    width: 360px;
+    flex-direction: column;
+    background: #131316;
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius) 0 0 var(--radius);
+    box-shadow: -12px 0 32px rgba(255, 255, 255, 0.02);
+    transform: translateX(100%);
+    /* 收起动画：visibility 延迟到滑出完成后再隐藏（否则瞬间消失看不到动画） */
+    transition: transform 0.25s ease, visibility 0s linear 0.25s;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+/* WKWebView（macOS）的 user-select 需要 -webkit- 前缀；不依赖原生 CSS 嵌套，直接平铺 */
+.play-queue,
+.play-queue * {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.play-queue.is-open {
+    transform: translateX(0);
+    pointer-events: auto;
+    visibility: visible;
+    transition: transform 0.25s ease, visibility 0s;
+}
+
+/* ==================== 头部 ==================== */
+
+.pq-head {
+    display: flex;
+    height: 64px;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px 0 20px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.pq-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+    user-select: none;
+}
+
+.pq-count {
+    margin-left: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.45);
+    user-select: none;
+}
+
+.pq-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.pq-icon-btn {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.65);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.pq-icon-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.pq-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.pq-divider {
+    width: 1px;
+    height: 16px;
+    margin: 0 6px;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.icon-slot {
+    display: inline-flex;
+    width: 16px;
+    height: 16px;
+}
+
+.icon-slot svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* ==================== 列表 ==================== */
+
+.pq-scroll {
+    flex: 1;
+    min-height: 0;
+}
+
+.pq-list {
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+}
+
+.pq-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+.pq-row:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.pq-row.is-current {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.pq-cover {
+    position: relative;
+    display: flex;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.pq-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.pq-cover-fallback {
+    display: inline-flex;
+    color: rgba(255, 255, 255, 0.3);
+}
+
+.pq-cover-fallback :deep(svg) {
+    width: 16px;
+    height: 16px;
+}
+
+/* 当前曲 / hover：封面浮现播放钮 */
+.pq-cover-play {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.4);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.pq-cover-play :deep(svg) {
+    width: 14px;
+    height: 14px;
+}
+
+.pq-row.is-current .pq-cover-play,
+.pq-row:hover .pq-cover-play {
+    opacity: 1;
+}
+
+.pq-info {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.pq-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.92);
+}
+
+.pq-row.is-current .pq-name {
+    color: var(--ds-accent-red);
+}
+
+.pq-artists {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.pq-duration {
+    flex: none;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    font-variant-numeric: tabular-nums;
+}
+
+/* hover：时长让位给删除按钮 */
+.pq-remove {
+    display: none;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.55);
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s;
+}
+
+.pq-remove:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--ds-danger);
+}
+
+.pq-row:hover .pq-duration {
+    display: none;
+}
+
+.pq-row:hover .pq-remove {
+    display: inline-flex;
+}
+
+.pq-empty {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.4);
+}
+
+/* 单例右键菜单锚点：绝对定位 0 尺寸，不占布局 */
+.pq-menu-singleton {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+</style>

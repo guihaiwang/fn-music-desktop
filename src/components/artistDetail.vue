@@ -119,6 +119,7 @@ import TrackContextMenu from './trackContextMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
 import type { Album, Artist, Track } from '../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../utils/trackMenu'
+import { usePlayerStore } from '../stores/player'
 import { isNearBottom, scrollWrapOf, usePagedList } from '../utils/paging'
 
 import Play from '../assets/iconfont/play.svg?raw'
@@ -137,6 +138,7 @@ const props = withDefaults(
 )
 
 const router = useRouter()
+const player = usePlayerStore()
 
 /* ==================== 歌手信息 ==================== */
 
@@ -313,11 +315,11 @@ function onTrackContextAction(payload: { action: string; track: Track }) {
 }
 
 function playAll() {
-    console.info(`[artist-detail] play all: ${tracks.value.length} tracks (${info.value?.name ?? ''})`)
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 function playTrack(track: Track) {
-    console.info(`[artist-detail] play track: ${track.title} (${track.guid})`)
+    void player.playTrack(track, tracks.value)
 }
 
 function openAlbum(al: Album) {

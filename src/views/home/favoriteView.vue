@@ -100,6 +100,7 @@ import TrackTable from '../../components/trackTable.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 import type { Track } from '../../api/models'
 
@@ -117,6 +118,8 @@ import LibraryIcon from '../../assets/iconfont/library.svg?raw'
 /** 排序菜单勾选标记（内联 svg，iconfont 无 check 图标）；未选中项用 opacity:0 的勾占位对齐 */
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
+
+const player = usePlayerStore()
 
 /* ==================== 数据（分页 + 触底加载） ==================== */
 
@@ -312,11 +315,11 @@ function closeTrackMenu() {
 /* ==================== 交互占位（待播放器 store 接入） ==================== */
 
 function playAll() {
-    console.info(`[favorites] play all: ${tracks.value.length} tracks`)
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 function playTrack(track: Track) {
-    console.info(`[favorites] play track: ${track.title} (${track.guid})`)
+    void player.playTrack(track, tracks.value)
 }
 
 /* ==================== 格式化 ==================== */

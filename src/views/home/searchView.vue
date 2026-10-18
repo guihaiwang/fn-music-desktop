@@ -174,6 +174,7 @@ import TrackTable from '../../components/trackTable.vue'
 import Scrollbar from '../../components/Scrollbar.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { usePlayerStore } from '../../stores/player'
 import { isNearBottom, scrollWrapOf, usePagedList } from '../../utils/paging'
 import type { Album, Artist, EntityRef, Playlist, Track } from '../../api/models'
 
@@ -188,6 +189,7 @@ type TabId = 'track' | 'album' | 'artist' | 'playlist'
 
 const route = useRoute()
 const router = useRouter()
+const player = usePlayerStore()
 
 const query = computed(() => (typeof route.query.q === 'string' ? route.query.q.trim() : ''))
 
@@ -478,7 +480,7 @@ function playAll() {
 }
 
 function playTrack(track: Track) {
-    console.info(`[search] play track: ${track.title} (${track.guid})`)
+    void player.playTrack(track, trackResults.value)
 }
 
 function openAlbum(album: Album) {

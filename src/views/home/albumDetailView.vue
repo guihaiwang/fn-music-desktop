@@ -81,6 +81,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -101,6 +102,8 @@ const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="no
 /** 须在首次请求前定义（loadTracks 的 fetchPage 读它） */
 const sortField = ref<'trackNumber' | 'title'>('trackNumber')
 const sortOrder = ref<'asc' | 'desc'>('asc')
+
+const player = usePlayerStore()
 
 /* ==================== 数据（专辑信息 + 曲目分页/触底加载） ==================== */
 
@@ -265,11 +268,11 @@ function onTrackContextAction(payload: { action: string; track: Track }) {
 /* ==================== 播放占位（待播放器 store） ==================== */
 
 function playAll() {
-    console.info(`[album-detail] play all: ${tracks.value.length} tracks`)
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 function playTrack(track: Track) {
-    console.info(`[album-detail] play track: ${track.title} (${track.guid})`)
+    void player.playTrack(track, tracks.value)
 }
 </script>
 

@@ -104,6 +104,7 @@ import TrackTable from '../../components/trackTable.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 import type { Playlist, Track } from '../../api/models'
 
@@ -142,6 +143,8 @@ async function loadPlaylist() {
         message.error(e instanceof ApiError ? e.message : '加载歌单失败')
     }
 }
+
+const player = usePlayerStore()
 
 /* ==================== 数据（分页 + 触底加载） ==================== */
 
@@ -337,11 +340,11 @@ function closeTrackMenu() {
 /* ==================== 交互占位（待播放器 store 接入） ==================== */
 
 function playAll() {
-    console.info(`[playlist] play all: ${tracks.value.length} tracks (${playlist.value?.name ?? ''})`)
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 function playTrack(track: Track) {
-    console.info(`[playlist] play track: ${track.title} (${track.guid})`)
+    void player.playTrack(track, tracks.value)
 }
 </script>
 

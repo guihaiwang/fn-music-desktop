@@ -123,6 +123,9 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Genre, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { usePlayerStore } from '../../stores/player'
+
+const player = usePlayerStore()
 import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -354,11 +357,11 @@ function onTrackContextAction(payload: { action: string; track: Track }) {
 }
 
 function playAll() {
-    console.info(`[genres] play all: ${tracks.value.length} tracks (${active.value?.name ?? ''})`)
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 function playTrack(track: Track) {
-    console.info(`[genres] play track: ${track.title} (${track.guid})`)
+    void player.playTrack(track, tracks.value)
 }
 
 </script>

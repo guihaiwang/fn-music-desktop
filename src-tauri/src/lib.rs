@@ -10,6 +10,7 @@ pub mod sso {
 }
 
 pub mod nas_image;
+pub mod player;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -24,7 +25,7 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         // .plugin(tauri_plugin_media::init())
         .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        // .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = app
                 .get_webview_window("main")
@@ -33,6 +34,12 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // 音频引擎（symphonia + rodio）：初始化失败不中断启动，命令层会报错
+            app.manage(player::PlayerHost(std::sync::Mutex::new(None)));
+            if let Err(e) = player::init(app.handle()) {
+                eprintln!("[player] 音频引擎初始化失败: {e}");
+            }
+
             // 构建主窗口
             let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("飞牛音乐")
@@ -51,6 +58,10 @@ pub fn run() {
                 win_builder
             };
             let window = win_builder.build()?;
+
+            let _ = app
+                .handle()
+                .plugin(tauri_plugin_window_state::Builder::default().build());
 
             #[cfg(target_os = "macos")]
             {
@@ -115,7 +126,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sso::sso_win::open_sso_login,
             sso::sso_win::close_sso_login,
-            nas_image::fetch_nas_image
+            nas_image::fetch_nas_image,
+            player::player_load,
+            player::player_play,
+            player::player_pause,
+            player::player_toggle,
+            player::player_stop,
+            player::player_seek,
+            player::player_set_volume,
+            player::player_status
         ])
         .run(tauri::generate_context!())
         .expect("运行tauri应用失败");
