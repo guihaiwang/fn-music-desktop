@@ -85,8 +85,9 @@ function updateScrollState() {
   canScrollRight.value = el.scrollLeft < max - EDGE_EPSILON
 }
 
-/* 原生 scrollTo smooth 观感生硬，改用 rAF 自定义缓动（easeInOutCubic 480ms），
-   与原版 web 的平滑步进观感对齐；动画期间允许被新一轮点击接管 */
+/* 原生 scrollTo smooth 观感生硬，改用 rAF 自定义缓动；
+   原版观感是「起步即快、结尾减速拖得很长」——easeOutQuart（前半程走完 ~94%，
+   后半程只滑行剩余距离）+ 560ms 时长，滑行停止感与原版一致 */
 let scrollAnimId: number | null = null
 
 function animateScrollTo(target: number) {
@@ -96,12 +97,12 @@ function animateScrollTo(target: number) {
   const from = el.scrollLeft
   const dist = target - from
   if (Math.abs(dist) < 1) return
-  const duration = 480
+  const duration = 560
   const start = performance.now()
-  const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+  const easeOutQuart = (t: number) => 1 - Math.pow(1 - t, 4)
   const step = (now: number) => {
     const p = Math.min(1, (now - start) / duration)
-    el.scrollLeft = from + dist * easeInOutCubic(p)
+    el.scrollLeft = from + dist * easeOutQuart(p)
     scrollAnimId = p < 1 ? window.requestAnimationFrame(step) : null
   }
   scrollAnimId = window.requestAnimationFrame(step)

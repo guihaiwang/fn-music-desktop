@@ -1,5 +1,5 @@
 <template>
-    <div>
+    <div class="play-tool">
         play.vue
     </div>
 </template>
@@ -8,4 +8,12 @@
 
 </script>
 
-<style lang="scss" scoped></style>
+<style scoped>
+.play-tool {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+</style>
