@@ -176,162 +176,162 @@ defineExpose({ updateScrollState })
 
 <style scoped>
 .media-block {
-    position: relative;
+  position: relative;
 }
 
 .media-scroller {
-    display: flex;
-    gap: 16px;
-    overflow-x: auto;
-    padding-bottom: 8px;
-    scrollbar-width: none;
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scrollbar-width: none;
 }
 
 .media-scroller::-webkit-scrollbar {
-    display: none;
+  display: none;
 }
 
 .media-card {
-    display: flex;
-    width: 184px;
-    flex-shrink: 0;
-    flex-direction: column;
-    text-align: left;
-    cursor: pointer;
+  display: flex;
+  width: 184px;
+  flex-shrink: 0;
+  flex-direction: column;
+  text-align: left;
+  cursor: pointer;
 }
 
 .media-cover-wrap {
-    position: relative;
-    overflow: hidden;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.07);
-    aspect-ratio: 1;
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  aspect-ratio: 1;
 }
 
 .media-cover {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform 0.3s;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s;
 }
 
 .media-card:hover .media-cover {
-    transform: scale(1.03);
+  transform: scale(1.03);
 }
 
 .media-cover--empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .media-cover-fallback {
-    display: inline-flex;
-    font-size: 40px;
-    color: rgba(255, 255, 255, 0.3);
+  display: inline-flex;
+  font-size: 40px;
+  color: rgba(255, 255, 255, 0.3);
 }
 
 .media-cover-fallback :deep(svg) {
-    width: 40px;
-    height: 40px;
+  width: 40px;
+  height: 40px;
 }
 
 /* hover 播放钮（原版 V：32px 红色圆钮） */
 .media-play {
-    position: absolute;
-    bottom: 12px;
-    right: 12px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    border-radius: 999px;
-    background: #f62c55;
-    color: #fff;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    opacity: 0;
-    cursor: pointer;
-    transition: opacity 0.2s, background-color 0.18s, transform 0.16s;
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: #f62c55;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.2s, background-color 0.18s, transform 0.16s;
 }
 
 .media-card:hover .media-play,
 .media-play:focus-visible {
-    opacity: 1;
+  opacity: 1;
 }
 
 .media-play:hover {
-    background: #e0264c;
+  background: #e0264c;
 }
 
 .media-play:active {
-    transform: scale(0.96);
+  transform: scale(0.96);
 }
 
 .media-play :deep(svg) {
-    width: 12px;
-    height: 12px;
+  width: 12px;
+  height: 12px;
 }
 
 .media-title {
-    margin-top: 12px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-    color: rgba(255, 255, 255, 0.92);
+  margin-top: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .media-meta {
-    margin-top: 2px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 12px;
-    line-height: 16px;
-    color: rgba(255, 255, 255, 0.5);
+  margin-top: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.5);
 }
 
 /* ==================== 左右箭头（原版 B） ==================== */
 
 .media-arrow {
-    position: absolute;
-    top: calc(50% - 26px - 4px);
-    z-index: 30;
-    display: flex;
-    width: 30px;
-    height: 52px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 44px;
-    background: rgba(255, 255, 255, 0.15);
-    color: rgba(255, 255, 255, 0.8);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    cursor: pointer;
-    transition: background-color 0.15s, color 0.15s;
+  position: absolute;
+  top: calc(50% - 26px - 4px);
+  z-index: 30;
+  display: flex;
+  width: 30px;
+  height: 52px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 44px;
+  background: rgba(255, 255, 255, 0.35);
+  color: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
 }
 
 .media-arrow:hover {
-    background: rgba(255, 255, 255, 0.2);
-    color: #fff;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
 }
 
 .media-arrow.is-left {
-    left: 9px;
+  left: 9px;
 }
 
 .media-arrow.is-right {
-    right: 9px;
+  right: 9px;
 }
 
 .media-arrow :deep(svg) {
-    width: 24px;
-    height: 24px;
+  width: 24px;
+  height: 24px;
 }
 </style>
