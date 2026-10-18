@@ -28,7 +28,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="roam-card">
+  <div class="roam-card ds-play-host">
     <div class="roam-card__hit" role="button" :aria-label="label" @click="emit('play')"></div>
 
     <!-- 背景纹理图 + 底部暗化渐变（原版 after 叠层） -->
@@ -47,7 +47,7 @@ const emit = defineEmits<{
       <span>{{ label }}</span>
     </span>
 
-    <div class="roam-card__play" :class="{ 'is-pending': playPending }" role="button"
+    <div class="roam-card__play ds-play-btn" :class="{ 'is-pending': playPending }" role="button"
       :aria-label="`播放${label}`" :aria-busy="playPending" @click.stop="emit('play')">
       <span v-html="Play" class="roam-card__play-icon"></span>
     </div>
@@ -156,74 +156,11 @@ const emit = defineEmits<{
   height: 22px;
 }
 
+/* 播放钮：只留位置，视觉/加载态统一由 main.css 的 .ds-play-btn 提供 */
 .roam-card__play {
   position: absolute;
   bottom: 16px;
   right: 16px;
   z-index: 30;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ds-accent-red);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  opacity: 0;
-  transition: opacity 0.2s, background-color 0.18s, transform 0.16s;
-}
-
-.roam-card:hover .roam-card__play,
-.roam-card__play:focus-visible {
-  opacity: 1;
-}
-
-.roam-card__play:hover:not(.is-pending) {
-  background: var(--ds-accent-red-hover);
-}
-
-.roam-card__play:active:not(.is-pending) {
-  transform: scale(0.96);
-}
-
-.roam-card__play {
-  cursor: pointer;
-}
-
-.roam-card__play.is-pending {
-  cursor: not-allowed;
-  opacity: 1;
-}
-
-.roam-card__play-icon {
-  display: inline-flex;
-  font-size: 12px;
-  line-height: 1;
-}
-
-.roam-card__play-icon :deep(svg) {
-  width: 12px;
-  height: 12px;
-}
-
-.roam-card__play.is-pending .roam-card__play-icon :deep(svg) {
-  display: none;
-}
-
-.roam-card__play.is-pending::after {
-  content: "";
-  width: 12px;
-  height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: roam-card-spin 0.8s linear infinite;
-}
-
-@keyframes roam-card-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

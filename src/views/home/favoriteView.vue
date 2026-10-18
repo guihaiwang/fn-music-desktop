@@ -21,42 +21,42 @@
                     <div class="toolbar">
                         <template v-if="selectionMode">
                             <div class="toolbar-actions">
-                                <button type="button" class="pill pill--primary" @click="playSelected">
+                                <button type="button" class="ds-pill ds-pill--primary" @click="playSelected">
                                     <span v-html="Play" class="pill-icon"></span>
                                     <span>播放</span>
                                 </button>
-                                <button type="button" class="pill" @click="addSelectedToQueue">
+                                <button type="button" class="ds-pill" @click="addSelectedToQueue">
                                     <span v-html="ListIcon" class="pill-icon"></span>
                                     <span>加入播放列表</span>
                                 </button>
-                                <button type="button" class="pill" @click="addSelectedToPlaylist">
+                                <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
                                     <span v-html="LibraryIcon" class="pill-icon"></span>
                                     <span>添加到歌单</span>
                                 </button>
                             </div>
-                            <button type="button" class="pill" @click="exitSelectionMode">
+                            <button type="button" class="ds-pill" @click="exitSelectionMode">
                                 <span>完成</span>
                             </button>
                         </template>
                         <template v-else>
                             <div class="toolbar-actions">
-                                <button type="button" class="pill pill--primary" @click="playAll">
+                                <button type="button" class="ds-pill ds-pill--primary" @click="playAll">
                                     <span v-html="Play" class="pill-icon"></span>
                                     <span>播放全部</span>
                                 </button>
-                                <button type="button" class="pill" @click="playShuffle">
+                                <button type="button" class="ds-pill" @click="playShuffle">
                                     <span v-html="Shuffle" class="pill-icon"></span>
                                     <span>随机</span>
                                 </button>
                                 <DropdownMenu :items="sortMenuItems" placement="bottom-end" :min-width="160"
                                     @select="onHeaderMenuSelect">
-                                    <span class="pill pill--icon" role="button" aria-label="排序" tabindex="-1">
+                                    <span class="ds-pill ds-pill--icon" role="button" aria-label="排序" tabindex="-1">
                                         <span class="icon-slot" v-html="Sort"></span>
                                     </span>
                                 </DropdownMenu>
                                 <DropdownMenu :items="headerMenuItems" placement="bottom-end" :min-width="160"
                                     @select="onHeaderMenuSelect">
-                                    <span class="pill pill--icon" role="button" aria-label="更多操作" tabindex="-1">
+                                    <span class="ds-pill ds-pill--icon" role="button" aria-label="更多操作" tabindex="-1">
                                         <span class="icon-slot" v-html="More"></span>
                                     </span>
                                 </DropdownMenu>
@@ -410,13 +410,7 @@ function playTrack(track: Track) {
     flex: 1;
 }
 
-/* 纯图标胶囊（排序/更多）；svg 外包固定尺寸 slot 层（v-html/svg 直挂 flex 在此上下文宽度解析异常） */
-.pill--icon {
-    width: 36px;
-    padding: 0;
-    justify-content: center;
-}
-
+/* svg 外包固定尺寸 slot 层（v-html/svg 直挂 flex 时宽度解析异常） */
 .icon-slot {
     display: block;
     width: 13px;
@@ -436,48 +430,12 @@ function playTrack(track: Track) {
     gap: 12px;
 }
 
-.pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s, transform 0.12s;
-}
 
-.pill:hover {
-    background: rgba(255, 255, 255, 0.16);
-}
 
-.pill:active {
-    transform: scale(0.97);
-}
 
-.pill--primary {
-    background: var(--ds-accent-red);
-    color: #fff;
-}
 
-.pill--primary:hover {
-    background: var(--ds-accent-red-hover);
-}
 
-.pill-icon {
-    display: inline-flex;
-    font-size: 12px;
-}
 
-.pill-icon :deep(svg) {
-    width: 12px;
-    height: 12px;
-}
 
 /* ==================== 表格 ==================== */
 
@@ -533,34 +491,6 @@ function playTrack(track: Track) {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.45);
     font-variant-numeric: tabular-nums;
-}
-
-/* hover 行：编号隐去，浮现播放图标（白色，无 hover 效果） */
-.index-play {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.12s;
-}
-
-.index-play :deep(svg) {
-    width: 14px;
-    height: 14px;
-}
-
-.track-row:hover .index-num {
-    visibility: hidden;
-}
-
-.track-row:hover .index-play {
-    opacity: 1;
 }
 
 .col-song {
@@ -826,12 +756,6 @@ function playTrack(track: Track) {
 </style>
 
 <style>
-/* 非 scoped：v-html 注入的 svg 不带 data-v 属性，scoped :deep 选择器在此未命中 */
-.pill--icon svg {
-    width: 13px;
-    height: 13px;
-}
-
 /* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
 .fill-table {
     flex: 1;

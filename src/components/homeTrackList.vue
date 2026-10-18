@@ -185,15 +185,16 @@ function onRowMenuSelect(item: DropdownItem) {
     gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
     gridTemplateRows: `repeat(${rows}, 60px)`,
   }">
-    <div v-for="t in tracks" :key="t.guid" class="track-row" @click="onPlay(t)">
+    <div v-for="t in tracks" :key="t.guid" class="track-row ds-play-host" @click="onPlay(t)">
       <span class="track-cover-wrap">
         <img v-if="coverOf(t)" :src="coverOf(t)" alt="" class="track-cover" loading="lazy" decoding="async"
           draggable="false" />
         <span v-else class="track-cover track-cover--empty" aria-hidden="true">
           <span v-html="DefaultSongIcon" class="track-cover-fallback"></span>
         </span>
-        <!-- hover 封面浮现播放钮（遮罩 + 白色三角，原版观感） -->
-        <button type="button" class="track-cover-play" aria-label="播放" tabindex="-1" @click.stop="onPlay(t)">
+        <!-- hover 封面浮现播放钮（遮罩 + 白色三角；视觉统一走 .ds-play-btn--mask） -->
+        <button type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md" aria-label="播放"
+          tabindex="-1" @click.stop="onPlay(t)">
           <span v-html="PlayIcon"></span>
         </button>
       </span>
@@ -292,33 +293,9 @@ function onRowMenuSelect(item: DropdownItem) {
 }
 
 /* hover 封面浮现播放钮：暗化遮罩 + 白色三角（对齐原版曲目行） */
+/* 播放钮：位置/层级由封面容器决定，视觉统一由 main.css 的 .ds-play-btn--mask 提供 */
 .track-cover-play {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  padding: 0;
-  background: rgba(0, 0, 0, 0.35);
-  color: #fff;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.track-cover-play:hover {
-  background: rgba(0, 0, 0, 0.5);
-}
-
-.track-row:hover .track-cover-play,
-.track-cover-play:focus-visible {
-  opacity: 1;
-}
-
-.track-cover-play :deep(svg) {
-  width: 14px;
-  height: 14px;
+  z-index: 1;
 }
 
 .track-meta {

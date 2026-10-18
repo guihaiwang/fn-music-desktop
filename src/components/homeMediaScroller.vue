@@ -144,15 +144,15 @@ defineExpose({ updateScrollState })
 <template>
   <div class="media-block">
     <div ref="scrollerRef" class="media-scroller">
-      <div v-for="it in items" :key="it.id" class="media-card" @click="emit('open', it)">
+      <div v-for="it in items" :key="it.id" class="media-card ds-play-host" @click="emit('open', it)">
         <div class="media-cover-wrap">
           <img v-if="coverOf(it)" :src="coverOf(it)" alt="" class="media-cover" loading="lazy" decoding="async"
             draggable="false" />
           <span v-else class="media-cover media-cover--empty" aria-hidden="true">
             <span v-html="AlbumsIcon" class="media-cover-fallback"></span>
           </span>
-          <!-- hover 播放钮（原版 V：bottom-3 right-3，hover 显现） -->
-          <button type="button" class="media-play" :aria-label="`播放${it.title}`" tabindex="-1"
+          <!-- hover 播放钮（原版 V：bottom-3 right-3，视觉统一走 .ds-play-btn） -->
+          <button type="button" class="media-play ds-play-btn" :aria-label="`播放${it.title}`" tabindex="-1"
             @click.stop="emit('play', it)">
             <span v-html="PlayIcon"></span>
           </button>
@@ -238,41 +238,11 @@ defineExpose({ updateScrollState })
 }
 
 /* hover 播放钮（原版 V：32px 红色圆钮） */
+/* 播放钮：只留位置，视觉统一由 main.css 的 .ds-play-btn 提供 */
 .media-play {
   position: absolute;
   bottom: 12px;
   right: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ds-accent-red);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 0.2s, background-color 0.18s, transform 0.16s;
-}
-
-.media-card:hover .media-play,
-.media-play:focus-visible {
-  opacity: 1;
-}
-
-.media-play:hover {
-  background: var(--ds-accent-red-hover);
-}
-
-.media-play:active {
-  transform: scale(0.96);
-}
-
-.media-play :deep(svg) {
-  width: 12px;
-  height: 12px;
 }
 
 .media-title {

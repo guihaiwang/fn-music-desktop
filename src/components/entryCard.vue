@@ -85,7 +85,7 @@ const glyphPath = computed(() =>
 </script>
 
 <template>
-  <div class="entry-card">
+  <div class="entry-card ds-play-host">
     <div class="entry-card__hit" role="button" :aria-label="label" @click="emit('open')"></div>
     <div class="entry-card__webgl">
       <MeshGradient :colors="params.colors" :speed="params.speed" :scale="params.scale" :distortion="params.distortion"
@@ -98,8 +98,8 @@ const glyphPath = computed(() =>
       </span>
     </div>
     <span class="entry-card__label">{{ label }}</span>
-    <div class="entry-card__play" :class="{ 'is-pending': playPending }" role="button" :aria-label="`播放${label}`"
-      :aria-busy="playPending" @click.stop="emit('play')">
+    <div class="entry-card__play ds-play-btn" :class="{ 'is-pending': playPending }" role="button"
+      :aria-label="`播放${label}`" :aria-busy="playPending" @click.stop="emit('play')">
       <span v-html="Play" class="entry-card__play-icon"></span>
     </div>
   </div>
@@ -171,72 +171,11 @@ const glyphPath = computed(() =>
   color: #fff;
 }
 
+/* 播放钮：只留位置，视觉/加载态统一由 main.css 的 .ds-play-btn 提供 */
 .entry-card__play {
   position: absolute;
   bottom: 16px;
   right: 16px;
   z-index: 30;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--ds-accent-red);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  opacity: 0;
-  cursor: pointer;
-  transition: opacity 0.2s, background-color 0.18s, transform 0.16s;
-}
-
-.entry-card:hover .entry-card__play,
-.entry-card__play:focus-visible {
-  opacity: 1;
-}
-
-.entry-card__play:hover:not(.is-pending) {
-  background: var(--ds-accent-red-hover);
-}
-
-.entry-card__play:active:not(.is-pending) {
-  transform: scale(0.96);
-}
-
-.entry-card__play.is-pending {
-  cursor: not-allowed;
-  opacity: 1;
-}
-
-.entry-card__play-icon {
-  display: inline-flex;
-  font-size: 12px;
-  line-height: 1;
-}
-
-.entry-card__play-icon :deep(svg) {
-  width: 12px;
-  height: 12px;
-}
-
-/* pending：播放图标换成旋转圆环（对齐原版 spinner 语义） */
-.entry-card__play.is-pending .entry-card__play-icon :deep(svg) {
-  display: none;
-}
-
-.entry-card__play.is-pending::after {
-  content: "";
-  width: 12px;
-  height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: entry-card-spin 0.8s linear infinite;
-}
-
-@keyframes entry-card-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

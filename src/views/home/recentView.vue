@@ -20,30 +20,30 @@
                     <div class="toolbar">
                         <template v-if="selectionMode">
                             <div class="toolbar-actions">
-                                <button type="button" class="pill pill--primary" @click="playSelected">
+                                <button type="button" class="ds-pill ds-pill--primary" @click="playSelected">
                                     <span v-html="Play" class="pill-icon"></span>
                                     <span>播放</span>
                                 </button>
-                                <button type="button" class="pill" @click="addSelectedToQueue">
+                                <button type="button" class="ds-pill" @click="addSelectedToQueue">
                                     <span v-html="ListIcon" class="pill-icon"></span>
                                     <span>加入播放列表</span>
                                 </button>
-                                <button type="button" class="pill" @click="addSelectedToPlaylist">
+                                <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
                                     <span v-html="LibraryIcon" class="pill-icon"></span>
                                     <span>添加到歌单</span>
                                 </button>
                             </div>
-                            <button type="button" class="pill" @click="exitSelectionMode">
+                            <button type="button" class="ds-pill" @click="exitSelectionMode">
                                 <span>完成</span>
                             </button>
                         </template>
                         <template v-else>
                             <div class="toolbar-actions">
-                                <button type="button" class="pill pill--primary" @click="playAll">
+                                <button type="button" class="ds-pill ds-pill--primary" @click="playAll">
                                     <span v-html="Play" class="pill-icon"></span>
                                     <span>播放全部</span>
                                 </button>
-                                <button type="button" class="pill" @click="enterSelectionMode">
+                                <button type="button" class="ds-pill" @click="enterSelectionMode">
                                     <span v-html="Multiple" class="pill-icon"></span>
                                     <span>批量操作</span>
                                 </button>
@@ -290,48 +290,12 @@ function playTrack(track: Track) {
     gap: 12px;
 }
 
-.pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s, transform 0.12s;
-}
 
-.pill:hover {
-    background: rgba(255, 255, 255, 0.16);
-}
 
-.pill:active {
-    transform: scale(0.97);
-}
 
-.pill--primary {
-    background: var(--ds-accent-red);
-    color: #fff;
-}
 
-.pill--primary:hover {
-    background: var(--ds-accent-red-hover);
-}
 
-.pill-icon {
-    display: inline-flex;
-    font-size: 12px;
-}
 
-.pill-icon :deep(svg) {
-    width: 12px;
-    height: 12px;
-}
 
 /* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
 .fill-table {

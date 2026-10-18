@@ -47,24 +47,24 @@
                         <div class="detail-sub">{{ active?.trackCount ?? 0 }} 首歌</div>
                         <div class="detail-actions">
                             <template v-if="selectionMode">
-                                <button type="button" class="pill pill--primary" @click="playSelected">
+                                <button type="button" class="ds-pill ds-pill--lg ds-pill--primary" @click="playSelected">
                                     <span v-html="Play" class="pill-icon"></span>
                                     <span>播放</span>
                                 </button>
-                                <button type="button" class="pill" @click="addSelectedToQueue">
+                                <button type="button" class="ds-pill ds-pill--lg" @click="addSelectedToQueue">
                                     <span v-html="ListIcon" class="pill-icon"></span>
                                     <span>加入播放列表</span>
                                 </button>
-                                <button type="button" class="pill" @click="addSelectedToPlaylist">
+                                <button type="button" class="ds-pill ds-pill--lg" @click="addSelectedToPlaylist">
                                     <span v-html="LibraryIcon" class="pill-icon"></span>
                                     <span>添加到歌单</span>
                                 </button>
-                                <button type="button" class="pill" @click="exitSelectionMode">
+                                <button type="button" class="ds-pill ds-pill--lg" @click="exitSelectionMode">
                                     <span>完成</span>
                                 </button>
                             </template>
                             <template v-else>
-                                <button type="button" class="pill" @click="playAll">
+                                <button type="button" class="ds-pill ds-pill--lg ds-pill--primary" @click="playAll">
                                     <span v-html="Play" class="pill-icon"></span>
                                     <span>播放全部</span>
                                 </button>
@@ -632,47 +632,12 @@ function playTrack(track: Track) {
 }
 
 /* 按钮（对齐原版灰胶囊 + 圆图标钮） */
-.pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 40px;
-    padding: 0 20px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s, transform 0.12s;
-}
 
-.pill:hover {
-    background: rgba(255, 255, 255, 0.16);
-}
 
-.pill:active {
-    transform: scale(0.97);
-}
 
-.pill--primary {
-    background: var(--ds-accent-red);
-    color: #fff;
-}
 
-.pill--primary:hover {
-    background: var(--ds-accent-red-hover);
-}
 
-.pill-icon {
-    display: inline-flex;
-}
 
-.pill-icon :deep(svg) {
-    width: 12px;
-    height: 12px;
-}
 
 .icon-btn {
     display: inline-flex;

@@ -330,7 +330,7 @@ function fmtFormat(t: Track): string {
             <div v-else class="track-body-virtual" :style="{ height: `${tracks.length * ROW_H}px` }">
                 <div v-for="item in windowItems" :key="item.track.guid" class="track-row-slot"
                     :data-guid="item.track.guid" :style="{ transform: `translateY(${item.top}px)` }">
-                    <div class="track-row" :class="{
+                    <div class="track-row ds-play-host" :class="{
                         'is-select-mode': selectionMode,
                         'has-fav-col': !selectionMode && showFavoriteColumn,
                         'is-selected': selectionMode && selectedIds.has(item.track.guid),
@@ -350,8 +350,8 @@ function fmtFormat(t: Track): string {
                             </template>
                             <template v-else>
                                 <span class="index-num">{{ String(item.index + 1).padStart(2, '0') }}</span>
-                                <button type="button" class="index-play" aria-label="播放" tabindex="-1"
-                                    @click.stop="emit('play', item.track)">
+                                <button type="button" class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md"
+                                    aria-label="播放" tabindex="-1" @click.stop="emit('play', item.track)">
                                     <span v-html="Play"></span>
                                 </button>
                             </template>
@@ -499,31 +499,9 @@ function fmtFormat(t: Track): string {
 }
 
 /* hover 行：编号隐去，浮现播放图标（白色，无 hover 效果） */
-.index-play {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.12s;
-}
-
-.index-play :deep(svg) {
-    width: 14px;
-    height: 14px;
-}
-
+/* 序号位播放钮：位置/显隐/视觉全部由 main.css 的 .ds-play-btn--plain 提供 */
 .track-row:hover .index-num {
     visibility: hidden;
-}
-
-.track-row:hover .index-play {
-    opacity: 1;
 }
 
 .col-song {

@@ -1,5 +1,5 @@
 <template>
-    <div class="header">
+    <div class="header" data-tauri-drag-region>
         <div class="left">
             <div class="nav">
                 <span class="button" :class="{ 'is-disabled': !canGoBack }" role="button" aria-label="上一页" tabindex="-1"

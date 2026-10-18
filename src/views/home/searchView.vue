@@ -11,20 +11,20 @@
             <div class="toolbar">
                 <template v-if="activeTab === 'track' && selectionMode">
                     <div class="toolbar-actions">
-                        <button type="button" class="pill pill--primary" @click="playSelected">
+                        <button type="button" class="ds-pill ds-pill--primary" @click="playSelected">
                             <span v-html="Play" class="pill-icon"></span>
                             <span>播放</span>
                         </button>
-                        <button type="button" class="pill" @click="addSelectedToQueue">
+                        <button type="button" class="ds-pill" @click="addSelectedToQueue">
                             <span v-html="ListIcon" class="pill-icon"></span>
                             <span>加入播放列表</span>
                         </button>
-                        <button type="button" class="pill" @click="addSelectedToPlaylist">
+                        <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
                             <span v-html="LibraryIcon" class="pill-icon"></span>
                             <span>添加到歌单</span>
                         </button>
                     </div>
-                    <button type="button" class="pill" @click="exitSelectionMode">
+                    <button type="button" class="ds-pill" @click="exitSelectionMode">
                         <span>完成</span>
                     </button>
                 </template>
@@ -38,11 +38,11 @@
                         </button>
                     </div>
                     <div class="toolbar-actions" v-if="activeTab === 'track'">
-                        <button type="button" class="pill pill--primary" @click="playAll">
+                        <button type="button" class="ds-pill ds-pill--primary" @click="playAll">
                             <span v-html="Play" class="pill-icon"></span>
                             <span>播放全部</span>
                         </button>
-                        <button type="button" class="pill" @click="enterSelectionMode">
+                        <button type="button" class="ds-pill" @click="enterSelectionMode">
                             <span v-html="Multiple" class="pill-icon"></span>
                             <span>批量操作</span>
                         </button>
@@ -69,14 +69,14 @@
                         </div>
                     </template>
                     <template v-else>
-                        <button v-for="al in albumResults" :key="al.guid" type="button" class="album-card" tabindex="-1"
-                            @click="openAlbum(al)">
+                        <button v-for="al in albumResults" :key="al.guid" type="button"
+                            class="album-card ds-play-host" tabindex="-1" @click="openAlbum(al)">
                             <span class="album-cover">
                                 <img v-if="covers[al.coverId || '']" :src="covers[al.coverId || '']" alt=""
                                     draggable="false" />
                                 <span v-else class="grid-cover-fallback" v-html="AlbumsIcon"></span>
-                                <!-- hover 中央红色播放大圆钮 -->
-                                <span class="album-play" aria-hidden="true">
+                                <!-- hover 中央红色播放大圆钮（视觉统一走 .ds-play-btn） -->
+                                <span class="album-play ds-play-btn ds-play-btn--lg" aria-hidden="true">
                                     <span v-html="Play"></span>
                                 </span>
                                 <!-- 右下角曲目数徽章（常显） -->
@@ -486,7 +486,7 @@ function openAlbum(album: Album) {
 }
 
 function openArtist(artist: Artist) {
-    console.info(`[search] open artist: ${artist.name} (${artist.guid})`)
+    void router.push({ name: 'home-artists-detail', params: { artistId: artist.guid } })
 }
 
 function openPlaylist(playlist: Playlist) {
@@ -604,48 +604,12 @@ function artistStats(a: Artist): string {
     gap: 12px;
 }
 
-.pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s, transform 0.12s;
-}
 
-.pill:hover {
-    background: rgba(255, 255, 255, 0.16);
-}
 
-.pill:active {
-    transform: scale(0.97);
-}
 
-.pill--primary {
-    background: var(--ds-accent-red);
-    color: #fff;
-}
 
-.pill--primary:hover {
-    background: var(--ds-accent-red-hover);
-}
 
-.pill-icon {
-    display: inline-flex;
-    font-size: 12px;
-}
 
-.pill-icon :deep(svg) {
-    width: 13px;
-    height: 13px;
-}
 
 /* ==================== 歌曲 Tab：表格 ==================== */
 
@@ -689,34 +653,6 @@ function artistStats(a: Artist): string {
     font-size: 12px;
     color: rgba(255, 255, 255, 0.45);
     font-variant-numeric: tabular-nums;
-}
-
-/* hover 行：编号隐去，浮现播放图标（白色，无 hover 效果） */
-.index-play {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.12s;
-}
-
-.index-play :deep(svg) {
-    width: 14px;
-    height: 14px;
-}
-
-.track-row:hover .index-num {
-    visibility: hidden;
-}
-
-.track-row:hover .index-play {
-    opacity: 1;
 }
 
 .col-actions {
@@ -1008,12 +944,11 @@ function artistStats(a: Artist): string {
     align-content: start;
 }
 
-/* 专辑卡网格（184px 小卡，封面与卡片同宽）；align-items:start 消除 grid 拉伸出的底部空白 */
+/* 专辑卡网格：列宽随容器缩放（最小 184px，剩余宽度均分给各列，整行不留空白）；
+   align-items:start 避免网格把卡片纵向拉伸、在文字下方留出空白 */
 .card-grid--album {
-    display: flex;
-    flex-wrap: wrap;
-    align-content: flex-start;
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+    align-items: start;
 }
 
 .card-grid--artist {
@@ -1111,34 +1046,23 @@ function artistStats(a: Artist): string {
     justify-content: center;
 }
 
-/* hover：封面中央红色播放圆钮 */
+/* hover：封面中央红色播放圆钮（视觉统一走 main.css 的 .ds-play-btn，这里只留位置与入场动画） */
 .album-play {
     position: absolute;
     left: 50%;
     top: 50%;
     z-index: 1;
-    display: flex;
-    width: 44px;
-    height: 44px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: var(--ds-accent-red);
-    color: #fff;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.85);
-    transition: opacity 0.18s, transform 0.18s;
+    transform: translate(-50%, -50%);
+    scale: 0.85;
+    transition: opacity 0.18s, scale 0.18s, background-color 0.18s;
 }
 
 .album-card:hover .album-play {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
+    scale: 1;
 }
 
+/* 三角图标视觉居中微调 */
 .album-play :deep(svg) {
-    width: 16px;
-    height: 16px;
     margin-left: 2px;
 }
 

@@ -127,3 +127,205 @@ input[type="password"]::-ms-reveal {
     background-position: -400px 0;
   }
 }
+
+/* ==================== 统一播放按钮 ====================
+ * 全站「圆形播放钮 / 封面遮罩播放钮 / 表格序号播放钮」共用这一套视觉，
+ * 组件里只保留位置与尺寸差异，不要再重复写形状/主题色/hover/加载态。
+ *
+ * 用法：
+ *   <button class="ds-play-btn">播放图标</button>
+ *   宿主（卡片 / 行）加 class="ds-play-host"，hover 时按钮自动淡入（也支持键盘 focus-visible）
+ *
+ * 尺寸修饰：
+ *   默认 32px / 图标 12px        —— 卡片右下角播放钮
+ *   .ds-play-btn--lg 44px/16px  —— 专辑封面中央播放钮
+ *   .ds-play-btn--md 图标 14px  —— 遮罩播放钮 / 表格序号播放钮
+ * 形态修饰：
+ *   .ds-play-btn--mask  铺满父级封面、半透明黑底（曲目封面 hover）
+ *   .ds-play-btn--plain 无底色无阴影（表格序号位）
+ * 状态：
+ *   .is-pending 加载中：图标换成旋转圆环，常显且不可点
+ */
+.ds-play-btn {
+  --ds-play-icon: 12px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ds-accent-red);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s, background-color 0.18s, scale 0.16s;
+}
+
+.ds-play-btn svg {
+  width: var(--ds-play-icon);
+  height: var(--ds-play-icon);
+}
+
+/* 宿主 hover / 按钮自身键盘聚焦时显现 */
+.ds-play-host:hover .ds-play-btn,
+.ds-play-btn:focus-visible {
+  opacity: 1;
+}
+
+.ds-play-btn:hover:not(.is-pending) {
+  background: var(--ds-accent-red-hover);
+}
+
+/* 用独立的 scale 属性做按压反馈，避免和 translate(-50%,-50%) 之类的定位 transform 打架 */
+.ds-play-btn:active:not(.is-pending) {
+  scale: 0.96;
+}
+
+/* 加载中：播放图标换成转圈，常显 */
+.ds-play-btn.is-pending {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.ds-play-btn.is-pending svg {
+  display: none;
+}
+
+.ds-play-btn.is-pending::after {
+  content: "";
+  width: var(--ds-play-icon);
+  height: var(--ds-play-icon);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: ds-play-spin 0.8s linear infinite;
+}
+
+@keyframes ds-play-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- 尺寸修饰 ---- */
+.ds-play-btn--lg {
+  --ds-play-icon: 16px;
+
+  width: 44px;
+  height: 44px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ds-play-btn--md {
+  --ds-play-icon: 14px;
+}
+
+/* ---- 形态修饰（放在最后，覆盖上面的圆钮默认值） ---- */
+/* 遮罩式：铺满父级封面，半透明黑底 + 白色三角 */
+.ds-play-btn.ds-play-btn--mask {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  background: rgba(0, 0, 0, 0.35);
+  box-shadow: none;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+.ds-play-btn.ds-play-btn--mask:hover,
+.ds-play-btn.ds-play-btn--mask:active {
+  background: rgba(0, 0, 0, 0.5);
+  scale: 1;
+}
+
+/* 无底色：表格序号位（hover 时仅换成播放图标，不加背景） */
+.ds-play-btn.ds-play-btn--plain {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  justify-content: flex-start;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: opacity 0.12s;
+}
+
+.ds-play-btn.ds-play-btn--plain:hover,
+.ds-play-btn.ds-play-btn--plain:active {
+  background: transparent;
+  scale: 1;
+}
+
+/* ==================== 胶囊按钮（页面头部操作） ====================
+ * 播放全部 / 播放 / 随机 / 加入播放列表 / 添加到歌单 / 完成 / 排序·多选图标钮 共用一套：
+ *   .ds-pill            36px，玻璃底（次要操作）
+ *   .ds-pill--primary   主题色（播放等主动作）
+ *   .ds-pill--lg        40px，详情页头部（与其 40px 图标钮齐平）
+ *   .ds-pill--icon      纯图标方形钮（排序 / 多选）
+ * 内部图标：普通胶囊 12px，图标钮 13px。
+ */
+.ds-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.12s;
+}
+
+.ds-pill:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.ds-pill:active {
+  transform: scale(0.97);
+}
+
+.ds-pill--primary {
+  background: var(--ds-accent-red);
+  color: #fff;
+}
+
+.ds-pill--primary:hover {
+  background: var(--ds-accent-red-hover);
+}
+
+.ds-pill--lg {
+  height: 40px;
+  padding: 0 20px;
+  font-size: 13px;
+}
+
+.ds-pill--icon {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* v-html 注入的 svg 用后代选择器定位（不依赖各页 scoped :deep） */
+.ds-pill .pill-icon {
+  display: inline-flex;
+}
+
+.ds-pill .pill-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ds-pill--icon svg {
+  width: 13px;
+  height: 13px;
+}

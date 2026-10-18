@@ -10,34 +10,34 @@
 
                 <div class="toolbar">
                     <template v-if="selectionMode">
-                        <button type="button" class="pill pill--primary" @click="playSelected">
+                        <button type="button" class="ds-pill ds-pill--primary" @click="playSelected">
                             <span v-html="Play" class="pill-icon"></span>
                             <span>播放</span>
                         </button>
-                        <button type="button" class="pill" @click="addSelectedToQueue">
+                        <button type="button" class="ds-pill" @click="addSelectedToQueue">
                             <span v-html="ListIcon" class="pill-icon"></span>
                             <span>加入播放列表</span>
                         </button>
-                        <button type="button" class="pill" @click="addSelectedToPlaylist">
+                        <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
                             <span v-html="LibraryIcon" class="pill-icon"></span>
                             <span>添加到歌单</span>
                         </button>
-                        <button type="button" class="pill" @click="exitSelectionMode">
+                        <button type="button" class="ds-pill" @click="exitSelectionMode">
                             <span>完成</span>
                         </button>
                     </template>
                     <template v-else>
-                        <button type="button" class="pill pill--primary" @click="playShuffle">
+                        <button type="button" class="ds-pill ds-pill--primary" @click="playShuffle">
                             <span v-html="Play" class="pill-icon"></span>
                             <span>随机漫游</span>
                         </button>
                         <DropdownMenu :items="sortMenuItems" placement="bottom-end" :min-width="160"
                             @select="onSortSelect">
-                            <span class="pill pill--icon" role="button" aria-label="排序" tabindex="-1">
+                            <span class="ds-pill ds-pill--icon" role="button" aria-label="排序" tabindex="-1">
                                 <span class="icon-slot" v-html="Sort"></span>
                             </span>
                         </DropdownMenu>
-                        <button type="button" class="pill pill--icon" aria-label="多选" tabindex="-1"
+                        <button type="button" class="ds-pill ds-pill--icon" aria-label="多选" tabindex="-1"
                             @click="enterSelectionMode">
                             <span class="icon-slot" v-html="Multiple"></span>
                         </button>
@@ -300,12 +300,7 @@ function playTrack(track: Track) {
     gap: 12px;
 }
 
-/* 纯图标钮（排序/多选）；v-html svg 需显式尺寸（见 .icon-slot） */
-.pill--icon {
-    width: 36px;
-    padding: 0;
-    justify-content: center;
-}
+/* 纯图标钮（排序/多选）的 svg 用 .icon-slot 固定尺寸包裹 */
 
 .icon-slot {
     display: block;
@@ -320,48 +315,12 @@ function playTrack(track: Track) {
     height: 100%;
 }
 
-.pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color 0.15s, transform 0.12s;
-}
 
-.pill:hover {
-    background: rgba(255, 255, 255, 0.16);
-}
 
-.pill:active {
-    transform: scale(0.97);
-}
 
-.pill--primary {
-    background: var(--ds-accent-red);
-    color: #fff;
-}
 
-.pill--primary:hover {
-    background: var(--ds-accent-red-hover);
-}
 
-.pill-icon {
-    display: inline-flex;
-    font-size: 12px;
-}
 
-.pill-icon :deep(svg) {
-    width: 12px;
-    height: 12px;
-}
 
 /* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
 .fill-table {

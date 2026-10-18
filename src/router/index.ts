@@ -26,9 +26,10 @@ const router = createRouter({
           props: true,
         },
         { path: 'artists', name: 'home-artists', component: () => import("../views/home/artistsView.vue") },
+        { path: 'artists/:artistId', name: 'home-artists-detail', component: () => import("../views/home/artistDetailView.vue"), props: true },
         { path: 'genres', name: 'home-genres', component: () => import("../views/home/genresView.vue") },
         { path: 'library', name: 'home-library', component: () => import("../views/home/libraryView.vue") },
-        { path: 'playlists/:playlistId', name: 'home-playlists', component: () => import("../views/home/playlistsView.vue") },
+        { path: 'playlists/:playlistId', name: 'home-playlists', component: () => import("../views/home/playlistsView.vue"), props: true },
         { path: 'settings', name: 'home-settings', component: () => import("../views/home/settingsView.vue") },
         {
           path: "search",

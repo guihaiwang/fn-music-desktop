@@ -48,12 +48,13 @@ const artistsText = computed(() => {
 </script>
 
 <template>
-    <button type="button" class="album-card" tabindex="-1" @click="emit('open', album)">
+    <button type="button" class="album-card ds-play-host" tabindex="-1" @click="emit('open', album)">
         <span class="album-cover">
             <img v-if="cover" :src="cover" alt="" draggable="false" />
             <span v-else class="grid-cover-fallback" v-html="AlbumsIcon"></span>
-            <!-- hover：封面中央主题色播放圆钮 -->
-            <span class="album-play" role="button" aria-label="播放专辑" @click.stop="emit('play', album)">
+            <!-- hover：封面中央主题色播放圆钮（视觉统一走 main.css 的 .ds-play-btn） -->
+            <span class="album-play ds-play-btn ds-play-btn--lg" role="button" aria-label="播放专辑"
+                @click.stop="emit('play', album)">
                 <span v-html="Play"></span>
             </span>
             <!-- 右下角曲目数徽章 -->
@@ -120,33 +121,19 @@ const artistsText = computed(() => {
 }
 
 /* hover：封面中央主题色播放圆钮 */
+/* 播放钮只保留位置与「由小放大」的入场动画，视觉统一由 main.css 的 .ds-play-btn 提供 */
 .album-play {
     position: absolute;
     left: 50%;
     top: 50%;
     z-index: 1;
-    display: flex;
-    width: 44px;
-    height: 44px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: var(--ds-accent-red);
-    color: #fff;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.85);
-    transition: opacity 0.18s, transform 0.18s;
+    transform: translate(-50%, -50%);
+    scale: 0.85;
+    transition: opacity 0.18s, scale 0.18s, background-color 0.18s;
 }
 
 .album-card:hover .album-play {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-}
-
-.album-play :deep(svg) {
-    width: 16px;
-    height: 16px;
+    scale: 1;
 }
 
 /* 右下角曲目数徽章 */
