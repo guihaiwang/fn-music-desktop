@@ -1,66 +1,66 @@
 <template>
     <div class="search-view">
-            <div class="search-content">
-                <!-- 标题：搜索 + 关键词（品牌红） -->
-                <h1 class="search-heading">
-                    <span>搜索</span>
-                    <span class="heading-query">{{ query }}</span>
-                </h1>
+        <div class="search-content">
+            <!-- 标题：搜索 + 关键词（品牌红） -->
+            <h1 class="search-heading">
+                <span>搜索</span>
+                <span class="heading-query">{{ query }}</span>
+            </h1>
 
-                <!-- Tab 栏 + 右侧操作（播放全部/批量操作仅歌曲 tab 显示；批量模式 tabs 位换成操作组） -->
-                <div class="toolbar">
-                    <template v-if="activeTab === 'track' && selectionMode">
-                        <div class="toolbar-actions">
-                            <button type="button" class="pill pill--primary" @click="playSelected">
-                                <span v-html="Play" class="pill-icon"></span>
-                                <span>播放</span>
-                            </button>
-                            <button type="button" class="pill" @click="addSelectedToQueue">
-                                <span v-html="ListIcon" class="pill-icon"></span>
-                                <span>加入播放列表</span>
-                            </button>
-                            <button type="button" class="pill" @click="addSelectedToPlaylist">
-                                <span v-html="LibraryIcon" class="pill-icon"></span>
-                                <span>添加到歌单</span>
-                            </button>
-                        </div>
-                        <button type="button" class="pill" @click="exitSelectionMode">
-                            <span>完成</span>
+            <!-- Tab 栏 + 右侧操作（播放全部/批量操作仅歌曲 tab 显示；批量模式 tabs 位换成操作组） -->
+            <div class="toolbar">
+                <template v-if="activeTab === 'track' && selectionMode">
+                    <div class="toolbar-actions">
+                        <button type="button" class="pill pill--primary" @click="playSelected">
+                            <span v-html="Play" class="pill-icon"></span>
+                            <span>播放</span>
                         </button>
-                    </template>
-                    <template v-else>
-                        <div class="tabs" role="tablist">
-                            <button v-for="t in visibleTabs" :key="t.id" type="button" class="tab"
-                                :class="{ 'is-active': t.id === activeTab }" role="tab"
-                                :aria-selected="t.id === activeTab" @click="switchTab(t.id)">
-                                <span class="tab-label">{{ t.label }}</span>
-                                <span v-if="t.total != null" class="tab-total">{{ t.total }}</span>
-                            </button>
-                        </div>
-                        <div class="toolbar-actions" v-if="activeTab === 'track'">
-                            <button type="button" class="pill pill--primary" @click="playAll">
-                                <span v-html="Play" class="pill-icon"></span>
-                                <span>播放全部</span>
-                            </button>
-                            <button type="button" class="pill" @click="enterSelectionMode">
-                                <span v-html="Multiple" class="pill-icon"></span>
-                                <span>批量操作</span>
-                            </button>
-                        </div>
-                    </template>
-                </div>
+                        <button type="button" class="pill" @click="addSelectedToQueue">
+                            <span v-html="ListIcon" class="pill-icon"></span>
+                            <span>加入播放列表</span>
+                        </button>
+                        <button type="button" class="pill" @click="addSelectedToPlaylist">
+                            <span v-html="LibraryIcon" class="pill-icon"></span>
+                            <span>添加到歌单</span>
+                        </button>
+                    </div>
+                    <button type="button" class="pill" @click="exitSelectionMode">
+                        <span>完成</span>
+                    </button>
+                </template>
+                <template v-else>
+                    <div class="tabs" role="tablist">
+                        <button v-for="t in visibleTabs" :key="t.id" type="button" class="tab"
+                            :class="{ 'is-active': t.id === activeTab }" role="tab" :aria-selected="t.id === activeTab"
+                            @click="switchTab(t.id)">
+                            <span class="tab-label">{{ t.label }}</span>
+                            <span v-if="t.total != null" class="tab-total">{{ t.total }}</span>
+                        </button>
+                    </div>
+                    <div class="toolbar-actions" v-if="activeTab === 'track'">
+                        <button type="button" class="pill pill--primary" @click="playAll">
+                            <span v-html="Play" class="pill-icon"></span>
+                            <span>播放全部</span>
+                        </button>
+                        <button type="button" class="pill" @click="enterSelectionMode">
+                            <span v-html="Multiple" class="pill-icon"></span>
+                            <span>批量操作</span>
+                        </button>
+                    </div>
+                </template>
+            </div>
 
-                <!-- 歌曲 Tab：公共歌曲表格组件（trackTable） -->
-                <TrackTable v-if="activeTab === 'track'" class="fill-table" :tracks="trackResults" :loading="loading.track"
-                    :selection-mode="selectionMode" :selected-ids="selectedIds" :total="totals.track"
-                    :reset-key="`search|${query}`" empty-text="暂无匹配结果" @play="playTrack"
-                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
-                    @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu"
-                    @menu-select="onMenuSelect" />
+            <!-- 歌曲 Tab：公共歌曲表格组件（trackTable） -->
+            <TrackTable v-if="activeTab === 'track'" class="fill-table" :tracks="trackResults" :loading="loading.track"
+                :selection-mode="selectionMode" :selected-ids="selectedIds" :total="totals.track"
+                :reset-key="`search|${query}`" empty-text="暂无匹配结果" @play="playTrack" @toggle-favorite="toggleFavorite"
+                @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu"
+                @menu-select="onMenuSelect" />
 
-                <!-- 专辑 Tab：大卡网格（右下曲目数徽章 + hover 中央红播放钮；网格自身滚动 + 触底加载） -->
-                <div v-else-if="activeTab === 'album'" :ref="setGridRef('album')" class="card-grid card-grid--album"
-                    @scroll="maybeLoadMoreTab('album')">
+            <!-- 专辑 Tab：大卡网格（右下曲目数徽章 + hover 中央红播放钮；封装滚动条 + 触底加载） -->
+            <Scrollbar v-else-if="activeTab === 'album'" :ref="setGridRef('album')" class="result-scroll"
+                @scroll="maybeLoadMoreTab('album')">
+                <div class="card-grid card-grid--album">
                     <template v-if="loading.album">
                         <div v-for="i in 8" :key="`ska-${i}`" class="grid-card grid-card--skeleton" aria-hidden="true">
                             <span class="sk sk-square skeleton-shimmer"></span>
@@ -88,10 +88,12 @@
                         <div v-if="albumResults.length === 0" class="block-empty">暂无匹配结果</div>
                     </template>
                 </div>
+            </Scrollbar>
 
-                <!-- 歌手 Tab：圆头像网格 -->
-                <div v-else-if="activeTab === 'artist'" :ref="setGridRef('artist')" class="card-grid card-grid--artist"
-                    @scroll="maybeLoadMoreTab('artist')">
+            <!-- 歌手 Tab：圆头像网格（封装滚动条 + 触底加载） -->
+            <Scrollbar v-else-if="activeTab === 'artist'" :ref="setGridRef('artist')" class="result-scroll"
+                @scroll="maybeLoadMoreTab('artist')">
+                <div class="card-grid card-grid--artist">
                     <template v-if="loading.artist">
                         <div v-for="i in 6" :key="`skar-${i}`" class="grid-card grid-card--artist grid-card--skeleton"
                             aria-hidden="true">
@@ -114,10 +116,12 @@
                         <div v-if="artistResults.length === 0" class="block-empty">暂无匹配结果</div>
                     </template>
                 </div>
+            </Scrollbar>
 
-                <!-- 歌单 Tab：网格卡片 -->
-                <div v-else-if="activeTab === 'playlist'" :ref="setGridRef('playlist')" class="card-grid"
-                    @scroll="maybeLoadMoreTab('playlist')">
+            <!-- 歌单 Tab：网格卡片（封装滚动条 + 触底加载） -->
+            <Scrollbar v-else-if="activeTab === 'playlist'" :ref="setGridRef('playlist')" class="result-scroll"
+                @scroll="maybeLoadMoreTab('playlist')">
+                <div class="card-grid">
                     <template v-if="loading.playlist">
                         <div v-for="i in 8" :key="`skp-${i}`" class="grid-card grid-card--skeleton" aria-hidden="true">
                             <span class="sk sk-square skeleton-shimmer"></span>
@@ -140,11 +144,12 @@
                         </div>
                     </template>
                 </div>
+            </Scrollbar>
 
-                <!-- 行右键菜单（独立组件，与「更多」同菜单） -->
-                <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
-                    @close="closeTrackMenu" @action="onTrackContextAction" />
-            </div>
+            <!-- 行右键菜单（独立组件，与「更多」同菜单） -->
+            <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
+                @close="closeTrackMenu" @action="onTrackContextAction" />
+        </div>
     </div>
 </template>
 
@@ -166,9 +171,10 @@ import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
 import TrackContextMenu from '../../components/trackContextMenu.vue'
 import TrackTable from '../../components/trackTable.vue'
+import Scrollbar from '../../components/Scrollbar.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
-import { isNearBottom, usePagedList } from '../../utils/paging'
+import { isNearBottom, scrollWrapOf, usePagedList } from '../../utils/paging'
 import type { Album, Artist, EntityRef, Playlist, Track } from '../../api/models'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -281,16 +287,21 @@ async function loadResults(q: string) {
 
 type GridTab = 'album' | 'artist' | 'playlist'
 
-const gridEls: Record<GridTab, HTMLElement | null> = { album: null, artist: null, playlist: null }
+/** 三个 Tab 的滚动条组件实例（触底检测需要内部 wrap 的滚动尺寸） */
+const gridRefs: Record<GridTab, InstanceType<typeof Scrollbar> | null> = {
+    album: null,
+    artist: null,
+    playlist: null,
+}
 
 function pagerOf(tab: GridTab) {
     return tab === 'album' ? albumPager : tab === 'artist' ? artistPager : playlistPager
 }
 
-/** 模板 :ref 回调：记录当前网格滚动容器 */
+/** 模板 :ref 回调：记录当前网格的滚动条实例 */
 function setGridRef(tab: GridTab) {
     return (el: unknown) => {
-        gridEls[tab] = (el as HTMLElement | null) ?? null
+        gridRefs[tab] = (el as InstanceType<typeof Scrollbar> | null) ?? null
     }
 }
 
@@ -298,7 +309,8 @@ function setGridRef(tab: GridTab) {
 function maybeLoadMoreTab(tab: GridTab) {
     const pager = pagerOf(tab)
     if (pager.loading.value || pager.loadingMore.value || !pager.hasMore.value) return
-    if (isNearBottom(gridEls[tab])) void pager.loadMore()
+    const wrap = scrollWrapOf(gridRefs[tab]?.$el as HTMLElement | undefined)
+    if (isNearBottom(wrap)) void pager.loadMore()
 }
 
 /* 切换 Tab / 追加数据后补一次检测（结果不足一屏时自动续拉） */
@@ -512,7 +524,7 @@ function artistStats(a: Artist): string {
     flex: 1;
     flex-direction: column;
     gap: 20px;
-    padding: 20px 40px 40px;
+    padding: 20px;
 }
 
 /* 标题：搜索 {关键词}（关键词品牌红大字，对齐原版截图） */
@@ -978,17 +990,22 @@ function artistStats(a: Artist): string {
 
 /* ==================== 专辑/歌单/歌手 Tab：网格卡片 ==================== */
 
+/* 结果滚动区：由封装的 Scrollbar 承担滚动（歌曲 tab 由表格内部滚动） */
+.result-scroll {
+    flex: 1;
+    min-height: 0;
+}
+
+/* 给滑块预留留白，避免压住最右一列卡片 */
+.result-scroll :deep(.fnm-scrollbar__wrap) {
+    padding-right: 10px;
+}
+
 .card-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, 184px);
     gap: 16px;
-    /* 结果网格自身滚动（歌曲 tab 由表格内部滚动）+ 触底加载 */
-    flex: 1;
-    min-height: 0;
     align-content: start;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 /* 专辑卡网格（184px 小卡，封面与卡片同宽）；align-items:start 消除 grid 拉伸出的底部空白 */
@@ -997,12 +1014,6 @@ function artistStats(a: Artist): string {
     flex-wrap: wrap;
     align-content: flex-start;
     gap: 16px;
-    /* 网格自身滚动（歌曲 tab 由表格内部滚动） */
-    min-height: 0;
-    flex: 1;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
 }
 
 .card-grid--artist {

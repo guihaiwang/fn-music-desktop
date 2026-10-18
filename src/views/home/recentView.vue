@@ -1,65 +1,65 @@
 <template>
     <div class="recent-view">
-            <div class="recent-content">
-                <!-- 头部：最近封面（与首页最近播放卡同款 WebGL + 时钟图标） + 标题/副标题 + 按钮组 -->
-                <div class="recent-header">
-                    <div class="recent-cover" aria-hidden="true">
-                        <!-- 原版 K.recent 变体参数 + J() 时钟 glyph（fill rgba(255,255,255,0.5)） -->
-                        <MeshGradient :colors="['#0A2A1A', '#1B5E3B', '#77B5A0', '#2ECC71']" :speed="1.3"
-                            :scale="1.5" :distortion="0.5" :swirl="0.08" />
-                        <span class="recent-cover-glyph">
-                            <svg viewBox="0 0 72 72" :fill="GLYPH_FILL" aria-hidden="true">
-                                <path :d="CLOCK_PATH" />
-                            </svg>
-                        </span>
-                    </div>
-                    <div class="recent-header-info">
-                        <h1 class="recent-heading">最近</h1>
-                        <div class="recent-sub">共 {{ tracks.length }} 首歌曲</div>
+        <div class="recent-content">
+            <!-- 头部：最近封面（与首页最近播放卡同款 WebGL + 时钟图标） + 标题/副标题 + 按钮组 -->
+            <div class="recent-header">
+                <div class="recent-cover" aria-hidden="true">
+                    <!-- 原版 K.recent 变体参数 + J() 时钟 glyph（fill rgba(255,255,255,0.5)） -->
+                    <MeshGradient :colors="['#0A2A1A', '#1B5E3B', '#77B5A0', '#2ECC71']" :speed="1.3" :scale="1.5"
+                        :distortion="0.5" :swirl="0.08" />
+                    <span class="recent-cover-glyph">
+                        <svg viewBox="0 0 72 72" :fill="GLYPH_FILL" aria-hidden="true">
+                            <path :d="CLOCK_PATH" />
+                        </svg>
+                    </span>
+                </div>
+                <div class="recent-header-info">
+                    <h1 class="recent-heading">最近</h1>
+                    <div class="recent-sub">共 {{ recentTotal ?? tracks.length }} 首歌曲</div>
 
-                        <div class="toolbar">
-                            <template v-if="selectionMode">
-                                <div class="toolbar-actions">
-                                    <button type="button" class="pill pill--primary" @click="playSelected">
-                                        <span v-html="Play" class="pill-icon"></span>
-                                        <span>播放</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="addSelectedToQueue">
-                                        <span v-html="ListIcon" class="pill-icon"></span>
-                                        <span>加入播放列表</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="addSelectedToPlaylist">
-                                        <span v-html="LibraryIcon" class="pill-icon"></span>
-                                        <span>添加到歌单</span>
-                                    </button>
-                                </div>
-                                <button type="button" class="pill" @click="exitSelectionMode">
-                                    <span>完成</span>
+                    <div class="toolbar">
+                        <template v-if="selectionMode">
+                            <div class="toolbar-actions">
+                                <button type="button" class="pill pill--primary" @click="playSelected">
+                                    <span v-html="Play" class="pill-icon"></span>
+                                    <span>播放</span>
                                 </button>
-                            </template>
-                            <template v-else>
-                                <div class="toolbar-actions">
-                                    <button type="button" class="pill pill--primary" @click="playAll">
-                                        <span v-html="Play" class="pill-icon"></span>
-                                        <span>播放全部</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="enterSelectionMode">
-                                        <span v-html="Multiple" class="pill-icon"></span>
-                                        <span>批量操作</span>
-                                    </button>
-                                </div>
-                            </template>
-                        </div>
+                                <button type="button" class="pill" @click="addSelectedToQueue">
+                                    <span v-html="ListIcon" class="pill-icon"></span>
+                                    <span>加入播放列表</span>
+                                </button>
+                                <button type="button" class="pill" @click="addSelectedToPlaylist">
+                                    <span v-html="LibraryIcon" class="pill-icon"></span>
+                                    <span>添加到歌单</span>
+                                </button>
+                            </div>
+                            <button type="button" class="pill" @click="exitSelectionMode">
+                                <span>完成</span>
+                            </button>
+                        </template>
+                        <template v-else>
+                            <div class="toolbar-actions">
+                                <button type="button" class="pill pill--primary" @click="playAll">
+                                    <span v-html="Play" class="pill-icon"></span>
+                                    <span>播放全部</span>
+                                </button>
+                                <button type="button" class="pill" @click="enterSelectionMode">
+                                    <span v-html="Multiple" class="pill-icon"></span>
+                                    <span>批量操作</span>
+                                </button>
+                            </div>
+                        </template>
                     </div>
                 </div>
-
-                <!-- 曲目表格（公共组件） -->
-                <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                    :selected-ids="selectedIds" :total="recentTotal ?? tracks.length" :has-more="hasMore"
-                    :loading-more="loadingMore" reset-key="recent" empty-text="暂无播放记录" @play="playTrack"
-                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @load-more="loadMore"
-                    @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
             </div>
+
+            <!-- 曲目表格（公共组件） -->
+            <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
+                :selected-ids="selectedIds" :total="recentTotal ?? tracks.length" :has-more="hasMore"
+                :loading-more="loadingMore" reset-key="recent" empty-text="暂无播放记录" @play="playTrack"
+                @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @load-more="loadMore"
+                @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
+        </div>
 
         <!-- 行右键菜单 -->
         <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
@@ -71,7 +71,7 @@
 /**
  * 最近播放页（对齐原版 /recent）：
  * - 头部封面 = 首页「最近播放」卡同款 WebGL（K.recent 参数）+ 时钟图标（原版 J()，72 viewBox）
- * - 数据：playHistoryApi.list（分页，取 100 条）
+ * - 数据：playHistoryApi.list（分页 100 条/页，触底加载下一页）
  * - 列表复用公共 trackTable：编号 hover 播放 / 收藏切换 / 更多菜单 / 右键 / 批量模式
  */
 import { computed, ref } from 'vue'
@@ -218,8 +218,7 @@ function playTrack(track: Track) {
     min-height: 0;
     flex: 1;
     flex-direction: column;
-    gap: 20px;
-    padding: 20px 40px 40px;
+    padding: 20px;
 }
 
 .recent-heading {
@@ -233,15 +232,15 @@ function playTrack(track: Track) {
 /* 头部：左封面（WebGL + 时钟）+ 右标题/副标题/按钮组 */
 .recent-header {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 24px;
 }
 
 .recent-cover {
     position: relative;
     display: flex;
-    width: 200px;
-    height: 200px;
+    width: var(--ds-header-image-size);
+    height: var(--ds-header-image-size);
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
@@ -258,9 +257,10 @@ function playTrack(track: Track) {
     filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.25));
 }
 
+/* 图标随封面等比缩放（72 / 200 = 0.36，改封面尺寸时观感不变） */
 .recent-cover-glyph :deep(svg) {
-    width: 72px;
-    height: 72px;
+    width: calc(var(--ds-header-image-size) * 0.36);
+    height: calc(var(--ds-header-image-size) * 0.36);
 }
 
 .recent-header-info {
@@ -268,7 +268,6 @@ function playTrack(track: Track) {
     min-width: 0;
     flex: 1;
     flex-direction: column;
-    gap: 8px;
     padding-bottom: 4px;
 }
 

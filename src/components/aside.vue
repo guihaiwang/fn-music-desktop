@@ -80,7 +80,7 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import HomeIcon from '../assets/iconfont/home.svg?raw'
-import FavoriteIcon from '../assets/iconfont/favorite.svg?raw'
+import FavoriteIcon from '../assets/iconfont/unfavorite.svg?raw'
 import RecentIcon from '../assets/iconfont/recent.svg?raw'
 import AlbumsIcon from '../assets/iconfont/albums.svg?raw'
 import ArtistsIcon from '../assets/iconfont/artists.svg?raw'

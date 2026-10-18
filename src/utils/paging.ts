@@ -49,6 +49,8 @@ export function usePagedList<T>(options: UsePagedListOptions<T>) {
   let page = 0;
   /** 竞态令牌：reload 后自增，旧请求的响应直接丢弃 */
   let token = 0;
+  /** 首屏重载中（此时禁止 loadMore，否则可能拿旧页码追加到新结果上） */
+  let reloading = false;
 
   const hasMore = computed(() => {
     if (total.value != null) return items.value.length < total.value;
@@ -59,6 +61,7 @@ export function usePagedList<T>(options: UsePagedListOptions<T>) {
   async function reload(): Promise<void> {
     const t = ++token;
     page = 1;
+    reloading = true;
     loadingMore.value = false;
     // 已有数据时不闪骨架（排序重查保持旧列表到新数据到达）
     loading.value = items.value.length === 0;
@@ -76,13 +79,16 @@ export function usePagedList<T>(options: UsePagedListOptions<T>) {
       lastPageFull.value = false;
       options.onError?.(e);
     } finally {
-      if (t === token) loading.value = false;
+      if (t === token) {
+        loading.value = false;
+        reloading = false;
+      }
     }
   }
 
   /** 追加下一页（触底调用；不满足条件时静默返回） */
   async function loadMore(): Promise<void> {
-    if (loading.value || loadingMore.value || !hasMore.value) return;
+    if (reloading || loading.value || loadingMore.value || !hasMore.value) return;
     const t = token;
     const next = page + 1;
     loadingMore.value = true;
@@ -106,6 +112,17 @@ export function usePagedList<T>(options: UsePagedListOptions<T>) {
   }
 
   return { items, total, loading, loadingMore, hasMore, reload, loadMore };
+}
+
+/**
+ * 从 Scrollbar 组件根节点（或任意祖先）取内部真正的滚动容器。
+ * 用封装滚动条时，scrollHeight/clientHeight 都在 `.fnm-scrollbar__wrap` 上，
+ * 直接对组件根节点取值会拿到 0（根是 overflow:hidden）。
+ */
+export function scrollWrapOf(el: HTMLElement | null | undefined): HTMLElement | null {
+  if (!el) return null;
+  if (el.classList.contains("fnm-scrollbar__wrap")) return el;
+  return el.querySelector<HTMLElement>(".fnm-scrollbar__wrap");
 }
 
 /**

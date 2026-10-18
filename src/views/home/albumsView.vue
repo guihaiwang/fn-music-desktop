@@ -1,41 +1,41 @@
 <template>
     <div class="albums-view">
-            <div class="albums-content">
-                <!-- 头部：标题/数量 + 右上排序（下拉菜单，对齐原版） -->
-                <div class="albums-header">
-                    <div class="albums-header-info">
-                        <h1 class="albums-heading">专辑</h1>
-                        <div class="albums-sub">共 {{ total ?? 0 }} 张专辑</div>
-                    </div>
-                    <DropdownMenu :items="sortMenuItems" placement="bottom-end" :min-width="170" @select="onSortSelect">
-                        <span class="icon-btn" role="button" aria-label="排序" tabindex="-1">
-                            <span class="icon-slot" v-html="SortIcon"></span>
-                        </span>
-                    </DropdownMenu>
+        <div class="albums-content">
+            <!-- 头部：标题/数量 + 右上排序（下拉菜单，对齐原版） -->
+            <div class="albums-header">
+                <div class="albums-header-info">
+                    <h1 class="albums-heading">专辑</h1>
+                    <div class="albums-sub">共 {{ total ?? 0 }} 张专辑</div>
                 </div>
+                <DropdownMenu :items="sortMenuItems" placement="bottom-end" :min-width="170" @select="onSortSelect">
+                    <span class="icon-btn" role="button" aria-label="排序" tabindex="-1">
+                        <span class="icon-slot" v-html="SortIcon"></span>
+                    </span>
+                </DropdownMenu>
+            </div>
 
-                <!-- 专辑网格（虚拟滚动：按行渲染可视窗口，卡片宽度 180–220 自适应） -->
-                <Scrollbar ref="scrollRef" class="albums-scroll" @scroll="onGridScroll">
-                    <template v-if="loading">
-                        <div class="albums-skeleton">
-                            <div v-for="i in 10" :key="`sk-${i}`" class="album-skeleton" aria-hidden="true">
-                                <span class="sk sk-square skeleton-shimmer"></span>
-                                <span class="sk sk-line skeleton-shimmer" style="width: 72%"></span>
-                                <span class="sk sk-line skeleton-shimmer" style="width: 46%"></span>
-                            </div>
-                        </div>
-                    </template>
-                    <div v-else-if="albums.length === 0" class="block-empty">暂无专辑</div>
-                    <div v-else class="albums-virtual" :style="{ height: `${totalH}px` }">
-                        <div v-for="row in visibleRows" :key="row.index" class="album-row"
-                            :style="{ transform: `translateY(${row.index * rowH}px)` }">
-                            <AlbumCard v-for="al in row.items" :key="al.guid" :album="al" class="album-slot"
-                                :style="{ width: `${cardW}px`, flex: 'none', maxWidth: 'none' }" @open="openAlbum"
-                                @play="playAlbum" />
+            <!-- 专辑网格（虚拟滚动：按行渲染可视窗口，卡片宽度 180–220 自适应） -->
+            <Scrollbar ref="scrollRef" class="albums-scroll" @scroll="onGridScroll">
+                <template v-if="loading">
+                    <div class="albums-skeleton">
+                        <div v-for="i in 10" :key="`sk-${i}`" class="album-skeleton" aria-hidden="true">
+                            <span class="sk sk-square skeleton-shimmer"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 72%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 46%"></span>
                         </div>
                     </div>
-                </Scrollbar>
-            </div>
+                </template>
+                <div v-else-if="albums.length === 0" class="block-empty">暂无专辑</div>
+                <div v-else class="albums-virtual" :style="{ height: `${totalH}px` }">
+                    <div v-for="row in visibleRows" :key="row.index" class="album-row"
+                        :style="{ transform: `translateY(${row.index * rowH}px)` }">
+                        <AlbumCard v-for="al in row.items" :key="al.guid" :album="al" class="album-slot"
+                            :style="{ width: `${cardW}px`, flex: 'none', maxWidth: 'none' }" @open="openAlbum"
+                            @play="playAlbum" />
+                    </div>
+                </div>
+            </Scrollbar>
+        </div>
     </div>
 </template>
 
@@ -269,7 +269,7 @@ function playAlbum(album: Album) {
     flex: 1;
     flex-direction: column;
     gap: 20px;
-    padding: 20px 40px 40px;
+    padding: 20px;
 }
 
 /* 头部：标题/数量左，排序按钮右 */

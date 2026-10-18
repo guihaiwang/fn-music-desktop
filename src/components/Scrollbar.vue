@@ -82,9 +82,19 @@ const viewRef = ref<HTMLElement | null>(null)
 /** 可视区 / 内容区比值，>=1 表示该方向不可滚动（滑块隐藏） */
 const heightRatio = ref(1)
 const widthRatio = ref(1)
-/** 滑块位移，单位为「滑块自身高度的百分比」（transform: translate 百分比参照自身尺寸） */
-const moveY = ref(0)
-const moveX = ref(0)
+
+/**
+ * 滑块几何一律用「像素」计算，不用百分比：
+ * 百分比方案下 height 是轨道高百分比、translate 又是滑块自身百分比，
+ * 一旦 CSS 里加 min-height（内容超长时滑块过短）就会被夹住，位移却仍按原比例走，
+ * 滑块直接飞到轨道外面（虚拟滚动几千行时尤其明显）。
+ */
+const BAR_INSET = 4 // 滑轨上下/左右各留 2px（见样式 .is-vertical top/bottom:2px）
+const MIN_THUMB = 24 // 滑块最小可抓取尺寸
+const thumbSizeY = ref(0)
+const thumbOffsetY = ref(0)
+const thumbSizeX = ref(0)
+const thumbOffsetX = ref(0)
 const dragging = ref<Axis | null>(null)
 /** 滚动中标记：滚动时短暂显示滑块，停止后淡出（对齐 macOS 原生滚动条行为） */
 const scrolling = ref(false)
@@ -100,17 +110,31 @@ const sizeStyle = computed<CSSProperties>(() => {
 })
 
 const thumbStyleY = computed<CSSProperties>(() => ({
-  height: `${heightRatio.value * 100}%`,
-  transform: `translateY(${moveY.value}%)`,
+  height: `${thumbSizeY.value}px`,
+  transform: `translateY(${thumbOffsetY.value}px)`,
 }))
 
 const thumbStyleX = computed<CSSProperties>(() => ({
-  width: `${widthRatio.value * 100}%`,
-  transform: `translateX(${moveX.value}%)`,
+  width: `${thumbSizeX.value}px`,
+  transform: `translateX(${thumbOffsetX.value}px)`,
 }))
 
 function toCssUnit(v: CssUnit): string {
   return typeof v === "number" ? `${v}px` : v
+}
+
+/** 只更新滑块位置（滚动时高频调用；尺寸由 update() 在内容/容器变化时算） */
+function syncMove() {
+  const wrap = wrapRef.value
+  if (!wrap) return
+  const maxY = wrap.scrollHeight - wrap.clientHeight
+  const maxX = wrap.scrollWidth - wrap.clientWidth
+  const trackH = Math.max(0, wrap.clientHeight - BAR_INSET)
+  const trackW = Math.max(0, wrap.clientWidth - BAR_INSET)
+  thumbOffsetY.value =
+    maxY > 0 ? (wrap.scrollTop / maxY) * Math.max(0, trackH - thumbSizeY.value) : 0
+  thumbOffsetX.value =
+    maxX > 0 ? (wrap.scrollLeft / maxX) * Math.max(0, trackW - thumbSizeX.value) : 0
 }
 
 /** 重新测量滑块尺寸与位置（内容/容器尺寸变化后需调用，通常由 ResizeObserver 自动触发） */
@@ -123,15 +147,20 @@ function update() {
   const sw = wrap.scrollWidth
   heightRatio.value = sh > ch && sh > 0 ? ch / sh : 1
   widthRatio.value = sw > cw && sw > 0 ? cw / sw : 1
-  moveY.value = ch > 0 ? (wrap.scrollTop * 100) / ch : 0
-  moveX.value = cw > 0 ? (wrap.scrollLeft * 100) / cw : 0
+
+  const trackH = Math.max(0, ch - BAR_INSET)
+  const trackW = Math.max(0, cw - BAR_INSET)
+  thumbSizeY.value =
+    heightRatio.value < 1 ? Math.min(trackH, Math.max(MIN_THUMB, trackH * heightRatio.value)) : 0
+  thumbSizeX.value =
+    widthRatio.value < 1 ? Math.min(trackW, Math.max(MIN_THUMB, trackW * widthRatio.value)) : 0
+  syncMove()
 }
 
 function handleScroll() {
+  syncMove()
   const wrap = wrapRef.value
   if (!wrap) return
-  moveY.value = wrap.clientHeight > 0 ? (wrap.scrollTop * 100) / wrap.clientHeight : 0
-  moveX.value = wrap.clientWidth > 0 ? (wrap.scrollLeft * 100) / wrap.clientWidth : 0
   emit("scroll", { scrollTop: wrap.scrollTop, scrollLeft: wrap.scrollLeft })
   // 滚动时点亮滑块，停止滚动 0.7s 后淡出
   scrolling.value = true
@@ -194,10 +223,15 @@ function onDragMove(e: MouseEvent) {
   const st = dragState
   if (!wrap || !st) return
   e.preventDefault()
-  // 滑块位移 dpx ↔ 内容位移：d * 可视区 / 滑块长度
+  // 拖动位移 → 内容位移：按「滑块可移动距离 ↔ 可滚动距离」等比映射
+  // （滑块可能被 MIN_THUMB 夹过，所以不能用「滑块长度/可视区」直接换算）
   const delta = (st.axis === "y" ? e.clientY : e.clientX) - st.cursorStart
   const client = st.axis === "y" ? wrap.clientHeight : wrap.clientWidth
-  const offset = st.thumbSize > 0 ? (delta * client) / st.thumbSize : 0
+  const track = Math.max(1, client - BAR_INSET)
+  const maxThumbOffset = Math.max(1, track - st.thumbSize)
+  const maxScroll =
+    st.axis === "y" ? wrap.scrollHeight - wrap.clientHeight : wrap.scrollWidth - wrap.clientWidth
+  const offset = (delta / maxThumbOffset) * maxScroll
   if (st.axis === "y") wrap.scrollTop = st.scrollStart + offset
   else wrap.scrollLeft = st.scrollStart + offset
 }
@@ -386,15 +420,14 @@ defineExpose({
   cursor: default;
 }
 
-/* 最小滑块尺寸 24px：内容极长时滑块不过短，保证可抓取 */
+/* 滑块：尺寸与位移由内联样式按像素控制（见脚本 BAR_INSET / MIN_THUMB）。
+   注意别再给 min-height —— JS 已经把最小尺寸算进位移，CSS 再夹一次会让滑块跑出轨道 */
 .is-vertical .fnm-scrollbar__thumb {
   width: calc(var(--fnm-scrollbar-thickness) - 2px);
-  min-height: 24px;
 }
 
 .is-horizontal .fnm-scrollbar__thumb {
   height: calc(var(--fnm-scrollbar-thickness) - 2px);
-  min-width: 24px;
 }
 
 .fnm-scrollbar__bar:hover .fnm-scrollbar__thumb,

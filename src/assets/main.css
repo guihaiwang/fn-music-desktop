@@ -46,6 +46,8 @@
   --ds-accent-red-bright: color-mix(in srgb, var(--ds-accent-red) 65%, #fff);
   /* 危险操作色（删除等语义色，默认红，不随主题自动变） */
   --ds-danger: #ff6568;
+  /* 列表/详情页顶部封面图的统一尺寸（最近 / 收藏 / 歌手 / 风格 四处共用，正方形） */
+  --ds-header-image-size: 80px;
   --ds-accent-pink: #f05672;
   --ds-accent-orange: #fc5e25;
   --ds-accent-yellow: #f8bf28;

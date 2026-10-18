@@ -1,79 +1,79 @@
 <template>
     <div class="favorite-view">
-            <div class="fav-content">
-                <!-- 头部：渐变封面 + 标题/副标题 + 按钮组 -->
-                <div class="fav-header">
-                    <div class="fav-cover" aria-hidden="true">
-                        <!-- 与首页收藏卡同款 WebGL MeshGradient（原版 K favorites 变体参数） -->
-                        <MeshGradient :colors="['#FF6B35', '#FF1744', '#FF9100', '#FFD740']" :speed="1.8" :scale="0.9"
-                            :distortion="0.6" :swirl="0.2" />
-                        <span class="fav-cover-heart">
-                            <svg viewBox="0 0 72 72" fill="currentColor" aria-hidden="true">
-                                <path :d="FAV_HEART_PATH" />
-                            </svg>
-                        </span>
-                    </div>
-                    <div class="fav-header-info">
-                        <h1 class="fav-heading">收藏</h1>
-                        <div class="fav-sub">共 {{ totals.track ?? 0 }} 首歌曲</div>
+        <div class="fav-content">
+            <!-- 头部：渐变封面 + 标题/副标题 + 按钮组 -->
+            <div class="fav-header">
+                <div class="fav-cover" aria-hidden="true">
+                    <!-- 与首页收藏卡同款 WebGL MeshGradient（原版 K favorites 变体参数） -->
+                    <MeshGradient :colors="['#FF6B35', '#FF1744', '#FF9100', '#FFD740']" :speed="1.8" :scale="0.9"
+                        :distortion="0.6" :swirl="0.2" />
+                    <span class="fav-cover-heart">
+                        <svg viewBox="0 0 72 72" fill="currentColor" aria-hidden="true">
+                            <path :d="FAV_HEART_PATH" />
+                        </svg>
+                    </span>
+                </div>
+                <div class="fav-header-info">
+                    <h1 class="fav-heading">收藏</h1>
+                    <div class="fav-sub">共 {{ totals.track ?? 0 }} 首歌曲</div>
 
-                        <!-- 按钮组（普通：播放全部/随机/排序/更多；批量：播放/加入播放列表/添加到歌单 + 完成） -->
-                        <div class="toolbar">
-                            <template v-if="selectionMode">
-                                <div class="toolbar-actions">
-                                    <button type="button" class="pill pill--primary" @click="playSelected">
-                                        <span v-html="Play" class="pill-icon"></span>
-                                        <span>播放</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="addSelectedToQueue">
-                                        <span v-html="ListIcon" class="pill-icon"></span>
-                                        <span>加入播放列表</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="addSelectedToPlaylist">
-                                        <span v-html="LibraryIcon" class="pill-icon"></span>
-                                        <span>添加到歌单</span>
-                                    </button>
-                                </div>
-                                <button type="button" class="pill" @click="exitSelectionMode">
-                                    <span>完成</span>
+                    <!-- 按钮组（普通：播放全部/随机/排序/更多；批量：播放/加入播放列表/添加到歌单 + 完成） -->
+                    <div class="toolbar">
+                        <template v-if="selectionMode">
+                            <div class="toolbar-actions">
+                                <button type="button" class="pill pill--primary" @click="playSelected">
+                                    <span v-html="Play" class="pill-icon"></span>
+                                    <span>播放</span>
                                 </button>
-                            </template>
-                            <template v-else>
-                                <div class="toolbar-actions">
-                                    <button type="button" class="pill pill--primary" @click="playAll">
-                                        <span v-html="Play" class="pill-icon"></span>
-                                        <span>播放全部</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="playShuffle">
-                                        <span v-html="Shuffle" class="pill-icon"></span>
-                                        <span>随机</span>
-                                    </button>
-                                    <DropdownMenu :items="sortMenuItems" placement="bottom-end" :min-width="160"
-                                        @select="onHeaderMenuSelect">
-                                        <span class="pill pill--icon" role="button" aria-label="排序" tabindex="-1">
-                                            <span class="icon-slot" v-html="Sort"></span>
-                                        </span>
-                                    </DropdownMenu>
-                                    <DropdownMenu :items="headerMenuItems" placement="bottom-end" :min-width="160"
-                                        @select="onHeaderMenuSelect">
-                                        <span class="pill pill--icon" role="button" aria-label="更多操作" tabindex="-1">
-                                            <span class="icon-slot" v-html="More"></span>
-                                        </span>
-                                    </DropdownMenu>
-                                </div>
-                            </template>
-                        </div>
+                                <button type="button" class="pill" @click="addSelectedToQueue">
+                                    <span v-html="ListIcon" class="pill-icon"></span>
+                                    <span>加入播放列表</span>
+                                </button>
+                                <button type="button" class="pill" @click="addSelectedToPlaylist">
+                                    <span v-html="LibraryIcon" class="pill-icon"></span>
+                                    <span>添加到歌单</span>
+                                </button>
+                            </div>
+                            <button type="button" class="pill" @click="exitSelectionMode">
+                                <span>完成</span>
+                            </button>
+                        </template>
+                        <template v-else>
+                            <div class="toolbar-actions">
+                                <button type="button" class="pill pill--primary" @click="playAll">
+                                    <span v-html="Play" class="pill-icon"></span>
+                                    <span>播放全部</span>
+                                </button>
+                                <button type="button" class="pill" @click="playShuffle">
+                                    <span v-html="Shuffle" class="pill-icon"></span>
+                                    <span>随机</span>
+                                </button>
+                                <DropdownMenu :items="sortMenuItems" placement="bottom-end" :min-width="160"
+                                    @select="onHeaderMenuSelect">
+                                    <span class="pill pill--icon" role="button" aria-label="排序" tabindex="-1">
+                                        <span class="icon-slot" v-html="Sort"></span>
+                                    </span>
+                                </DropdownMenu>
+                                <DropdownMenu :items="headerMenuItems" placement="bottom-end" :min-width="160"
+                                    @select="onHeaderMenuSelect">
+                                    <span class="pill pill--icon" role="button" aria-label="更多操作" tabindex="-1">
+                                        <span class="icon-slot" v-html="More"></span>
+                                    </span>
+                                </DropdownMenu>
+                            </div>
+                        </template>
                     </div>
                 </div>
-
-                <!-- 曲目表格（公共组件；收藏页语义：收藏按钮=取消收藏） -->
-                <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                    :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite"
-                    :has-more="hasMore" :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`"
-                    empty-text="暂无收藏，去歌曲列表添加吧" @play="playTrack" @unfavorite="onUnfavorite"
-                    @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @load-more="loadMore"
-                    @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
             </div>
+
+            <!-- 曲目表格（公共组件；收藏页语义：收藏按钮=取消收藏） -->
+            <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
+                :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite" :has-more="hasMore"
+                :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`" empty-text="暂无收藏，去歌曲列表添加吧"
+                @play="playTrack" @unfavorite="onUnfavorite" @toggle-select="toggleSelect"
+                @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
+                @menu-select="onMenuSelect" />
+        </div>
 
         <!-- 行右键菜单（独立组件，与「更多」同菜单） -->
         <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
@@ -84,11 +84,11 @@
 <script setup lang="ts">
 /**
  * 收藏页 —— 复刻原版 /favorites（chunk C7Eq6TX1 的 ne 列表逻辑）：
- * - favoriteTrackApi.list 全量（收藏时间倒序），标题「收藏 + 数量」
+ * - favoriteTrackApi.list 分页（100 条/页，触底加载；sort=createdAt|title,asc|desc 走服务端），标题「收藏 + 数量」
  * - 表格与搜索页歌曲 tab 同形态：编号 hover 播放、行尾 ♥ 收藏（真实切换，乐观更新 +
  *   toast，行保留仅状态变化，对齐原版 setQueryData 行为）+ 右键菜单
  * - 批量模式：全选圈/行选择圈/常显收藏列/播放·加入播放列表·添加到歌单（占位）/完成
- * - 排序暂固定收藏时间倒序（表头排序为后续任务）
+ * - 排序：按收藏日期 createdAt / 按歌曲名 title（服务端 sort），切换后重查第一页
  */
 import { computed, ref } from 'vue'
 import { favoriteTrackApi } from '../../api/music'
@@ -121,7 +121,7 @@ const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="no
 /* ==================== 数据（分页 + 触底加载） ==================== */
 
 /* 排序状态（fetchPage 依赖，须在其声明前定义） */
-const sortField = ref<'favoriteAt' | 'title'>('favoriteAt')
+const sortField = ref<'createdAt' | 'title'>('createdAt')
 const sortOrder = ref<'asc' | 'desc'>('desc')
 
 const {
@@ -160,7 +160,7 @@ function onHeaderMenuSelect(item: DropdownItem) {
         return
     }
     if (item.key.startsWith('field:')) {
-        const field = item.key.slice(6) as 'favoriteAt' | 'title'
+        const field = item.key.slice(6) as 'createdAt' | 'title'
         if (field !== sortField.value) {
             sortField.value = field
             void loadFavorites()
@@ -176,12 +176,12 @@ function onHeaderMenuSelect(item: DropdownItem) {
     }
 }
 
-/* 排序：字段（按添加日期 favoriteAt / 按歌曲名 title）+ 方向，当前项打勾（对齐原版截图） */
+/* 排序：字段（按收藏日期 createdAt / 按歌曲名 title，原版 FavoriteTrack 排序表）+ 方向，当前项打勾 */
 const sortMenuItems = computed<DropdownItem[]>(() => [
     {
-        key: 'field:favoriteAt',
+        key: 'field:createdAt',
         label: '按收藏日期',
-        icon: sortField.value === 'favoriteAt' ? CheckIcon : CheckIconGhost,
+        icon: sortField.value === 'createdAt' ? CheckIcon : CheckIconGhost,
     },
     { key: 'field:title', label: '按歌曲名', icon: sortField.value === 'title' ? CheckIcon : CheckIconGhost },
     { key: 'sort-divider', label: '', divider: true },
@@ -337,8 +337,7 @@ function playTrack(track: Track) {
     min-height: 0;
     flex: 1;
     flex-direction: column;
-    gap: 20px;
-    padding: 20px 40px 40px;
+    padding: 20px;
 }
 
 /* 标题：收藏 + 数量（数量品牌红） */
@@ -353,15 +352,15 @@ function playTrack(track: Track) {
 /* 头部：左大封面（橙红渐变 + 白心，对齐原版收藏头图）+ 右标题/副标题/按钮组 */
 .fav-header {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 24px;
 }
 
 .fav-cover {
     position: relative;
     display: flex;
-    width: 200px;
-    height: 200px;
+    width: var(--ds-header-image-size);
+    height: var(--ds-header-image-size);
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
@@ -371,18 +370,19 @@ function playTrack(track: Track) {
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
 }
 
+/* 心形随封面等比缩放（76 / 200 = 0.38） */
 .fav-cover-heart {
     position: relative;
     z-index: 1;
     display: inline-flex;
-    font-size: 76px;
+    font-size: calc(var(--ds-header-image-size) * 0.38);
     color: rgba(255, 255, 255, 0.9);
     filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.25));
 }
 
 .fav-cover-heart :deep(svg) {
-    width: 76px;
-    height: 76px;
+    width: calc(var(--ds-header-image-size) * 0.38);
+    height: calc(var(--ds-header-image-size) * 0.38);
 }
 
 .fav-header-info {
@@ -390,7 +390,6 @@ function playTrack(track: Track) {
     min-width: 0;
     flex: 1;
     flex-direction: column;
-    gap: 8px;
     padding-bottom: 4px;
 }
 

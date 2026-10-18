@@ -40,64 +40,63 @@
 
         <!-- 右侧：选中风格详情（头部 + 歌曲表） -->
         <section class="genres-main">
-                <div class="main-content">
-                    <div class="detail-header">
-                        <div class="detail-info">
-                            <h1 class="detail-title">{{ active?.name ?? '风格' }}</h1>
-                            <div class="detail-sub">{{ active?.trackCount ?? 0 }} 首歌</div>
-                            <div class="detail-actions">
-                                <template v-if="selectionMode">
-                                    <button type="button" class="pill pill--primary" @click="playSelected">
-                                        <span v-html="Play" class="pill-icon"></span>
-                                        <span>播放</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="addSelectedToQueue">
-                                        <span v-html="ListIcon" class="pill-icon"></span>
-                                        <span>加入播放列表</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="addSelectedToPlaylist">
-                                        <span v-html="LibraryIcon" class="pill-icon"></span>
-                                        <span>添加到歌单</span>
-                                    </button>
-                                    <button type="button" class="pill" @click="exitSelectionMode">
-                                        <span>完成</span>
-                                    </button>
-                                </template>
-                                <template v-else>
-                                    <button type="button" class="pill" @click="playAll">
-                                        <span v-html="Play" class="pill-icon"></span>
-                                        <span>播放全部</span>
-                                    </button>
-                                    <!-- 多选入口（圆形图标钮） -->
-                                    <button type="button" class="icon-btn" aria-label="多选" tabindex="-1"
-                                        @click="enterSelectionMode">
-                                        <span class="icon-slot" v-html="Multiple"></span>
-                                    </button>
-                                    <!-- 排序（圆形图标钮 + 下拉菜单） -->
-                                    <DropdownMenu :items="sortMenuItems" placement="bottom-start" :min-width="160"
-                                        @select="onSortSelect">
-                                        <span class="icon-btn" role="button" aria-label="歌曲排序" tabindex="-1">
-                                            <span class="icon-slot" v-html="SortIcon"></span>
-                                        </span>
-                                    </DropdownMenu>
-                                </template>
-                            </div>
-                        </div>
-                        <!-- 右侧大黑胶（右缘裁切，对齐原版） -->
-                        <div class="detail-vinyl" aria-hidden="true">
-                            <img class="detail-vinyl-img" :src="VinylImg" alt="" draggable="false" />
-                            <img class="detail-vinyl-label" :src="discFor(activeIndex)" alt="" draggable="false" />
+            <div class="main-content">
+                <div class="detail-header">
+                    <div class="detail-info">
+                        <h1 class="detail-title">{{ active?.name ?? '风格' }}</h1>
+                        <div class="detail-sub">{{ active?.trackCount ?? 0 }} 首歌</div>
+                        <div class="detail-actions">
+                            <template v-if="selectionMode">
+                                <button type="button" class="pill pill--primary" @click="playSelected">
+                                    <span v-html="Play" class="pill-icon"></span>
+                                    <span>播放</span>
+                                </button>
+                                <button type="button" class="pill" @click="addSelectedToQueue">
+                                    <span v-html="ListIcon" class="pill-icon"></span>
+                                    <span>加入播放列表</span>
+                                </button>
+                                <button type="button" class="pill" @click="addSelectedToPlaylist">
+                                    <span v-html="LibraryIcon" class="pill-icon"></span>
+                                    <span>添加到歌单</span>
+                                </button>
+                                <button type="button" class="pill" @click="exitSelectionMode">
+                                    <span>完成</span>
+                                </button>
+                            </template>
+                            <template v-else>
+                                <button type="button" class="pill" @click="playAll">
+                                    <span v-html="Play" class="pill-icon"></span>
+                                    <span>播放全部</span>
+                                </button>
+                                <!-- 排序（圆形图标钮 + 下拉菜单） -->
+                                <DropdownMenu :items="sortMenuItems" placement="bottom-start" :min-width="160"
+                                    @select="onSortSelect">
+                                    <span class="icon-btn" role="button" aria-label="歌曲排序" tabindex="-1">
+                                        <span class="icon-slot" v-html="SortIcon"></span>
+                                    </span>
+                                </DropdownMenu>
+                                <!-- 多选入口（圆形图标钮） -->
+                                <button type="button" class="icon-btn" aria-label="多选" tabindex="-1"
+                                    @click="enterSelectionMode">
+                                    <span class="icon-slot" v-html="Multiple"></span>
+                                </button>
+                            </template>
                         </div>
                     </div>
-
-                    <TrackTable class="fill-table" :tracks="sortedTracks" :loading="tracksLoading" :selection-mode="selectionMode"
-                        :selected-ids="selectedIds" :total="trackTotal ?? active?.trackCount ?? 0"
-                        :has-more="hasMore" :loading-more="loadingMore"
-                        :reset-key="`${activeGuid}|${sortField}|${sortOrder}`" :show-favorite-column="true"
-                        empty-text="该风格下暂无歌曲" @play="playTrack" @toggle-favorite="toggleFavorite"
-                        @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll" @load-more="loadMore"
-                        @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
+                    <!-- 右侧大黑胶（右缘裁切，对齐原版） -->
+                    <div class="detail-vinyl" aria-hidden="true" :class="{ 'selection': selectionMode }">
+                        <img class="detail-vinyl-img" :src="VinylImg" alt="" draggable="false" />
+                        <img class="detail-vinyl-label" :src="discFor(activeIndex)" alt="" draggable="false" />
+                    </div>
                 </div>
+
+                <TrackTable class="fill-table" :tracks="tracks" :loading="tracksLoading" :selection-mode="selectionMode"
+                    :selected-ids="selectedIds" :total="trackTotal ?? active?.trackCount ?? 0" :has-more="hasMore"
+                    :loading-more="loadingMore" :reset-key="`${activeGuid}|${sortField}|${sortOrder}`"
+                    :show-favorite-column="true" empty-text="该风格下暂无歌曲" @play="playTrack"
+                    @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll"
+                    @load-more="loadMore" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
+            </div>
         </section>
 
         <!-- 行右键菜单 -->
@@ -208,6 +207,10 @@ void loadGenres()
 
 /* ==================== 右栏：选中风格详情 ==================== */
 
+/* 曲目排序：原版 GenreTrack = 按添加日期 createdAt / 按歌手 artistName（服务端 sort 参数） */
+const sortField = ref<'createdAt' | 'artistName'>('createdAt')
+const sortOrder = ref<'asc' | 'desc'>('desc')
+
 const active = ref<Genre | null>(null)
 
 const {
@@ -220,7 +223,12 @@ const {
     loadMore,
 } = usePagedList<Track>({
     fetchPage: (page, size) =>
-        trackApi.genreDetailList({ genreGUID: activeGuid.value ?? '', page, size }),
+        trackApi.genreDetailList({
+            genreGUID: activeGuid.value ?? '',
+            page,
+            size,
+            sort: { field: sortField.value, order: sortOrder.value },
+        }),
     onError: (e) => message.error(e instanceof ApiError ? e.message : '加载风格详情失败'),
 })
 
@@ -228,7 +236,7 @@ const {
 const selectionMode = ref(false)
 const selectedIds = ref(new Set<string>())
 const allSelected = computed(
-    () => sortedTracks.value.length > 0 && sortedTracks.value.every((t) => selectedIds.value.has(t.guid)),
+    () => tracks.value.length > 0 && tracks.value.every((t) => selectedIds.value.has(t.guid)),
 )
 const selectedCount = computed(() => selectedIds.value.size)
 
@@ -250,7 +258,7 @@ function toggleSelect(guid: string) {
 }
 
 function toggleSelectAll() {
-    selectedIds.value = allSelected.value ? new Set() : new Set(sortedTracks.value.map((t) => t.guid))
+    selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
 function playSelected() {
@@ -265,38 +273,37 @@ function addSelectedToPlaylist() {
     console.info(`[genres] add selected to playlist: ${selectedCount.value} tracks`)
 }
 
-const sortField = ref<'createdAt' | 'artist'>('createdAt')
-const sortOrder = ref<'asc' | 'desc'>('desc')
-
 const sortMenuItems = computed<DropdownItem[]>(() => [
-    { key: 'field:createdAt', label: '按添加日期', icon: sortField.value === 'createdAt' ? CheckIcon : CheckIconGhost },
-    { key: 'field:artist', label: '按歌手', icon: sortField.value === 'artist' ? CheckIcon : CheckIconGhost },
+    {
+        key: 'field:createdAt',
+        label: '按添加日期',
+        icon: sortField.value === 'createdAt' ? CheckIcon : CheckIconGhost,
+    },
+    {
+        key: 'field:artistName',
+        label: '按歌手',
+        icon: sortField.value === 'artistName' ? CheckIcon : CheckIconGhost,
+    },
     { key: 'sort-divider', label: '', divider: true },
     { key: 'order:asc', label: '升序', icon: sortOrder.value === 'asc' ? CheckIcon : CheckIconGhost },
     { key: 'order:desc', label: '降序', icon: sortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
 ])
 
+/** 排序变化 → 以新 sort 参数重查第一页 */
 function onSortSelect(item: DropdownItem) {
     if (item.key.startsWith('field:')) {
-        sortField.value = item.key.slice(6) as 'createdAt' | 'artist'
+        const field = item.key.slice(6) as 'createdAt' | 'artistName'
+        if (field === sortField.value) return
+        sortField.value = field
+    } else if (item.key.startsWith('order:')) {
+        const order = item.key.slice(6) as 'asc' | 'desc'
+        if (order === sortOrder.value) return
+        sortOrder.value = order
+    } else {
         return
     }
-    if (item.key.startsWith('order:')) {
-        sortOrder.value = item.key.slice(6) as 'asc' | 'desc'
-    }
+    if (activeGuid.value) void loadTracks()
 }
-
-const sortedTracks = computed(() => {
-    const factor = sortOrder.value === 'asc' ? 1 : -1
-    return [...tracks.value].sort((a, b) => {
-        if (sortField.value === 'artist') {
-            const an = (a.artists ?? []).map((x) => x.name).join('/')
-            const bn = (b.artists ?? []).map((x) => x.name).join('/')
-            return an.localeCompare(bn, 'zh') * factor
-        }
-        return ((a.createdAt ?? 0) - (b.createdAt ?? 0)) * factor
-    })
-})
 
 async function selectGenre(genre: Genre) {
     if (!genre) return
@@ -545,16 +552,16 @@ function playTrack(track: Track) {
     min-height: 0;
     flex: 1;
     flex-direction: column;
-    gap: 20px;
-    padding: 24px 0 40px 32px;
+    padding: 20px;
 }
 
-/* 头部：左标题/歌数/按钮组，右侧大黑胶（右缘裁切） */
+/* 头部：左标题/歌数/按钮组，右侧黑胶（右缘裁切）。
+   高度与黑胶尺寸统一走 --ds-header-image-size，右侧裁切量按尺寸等比（原 300 图裁 60 = 20%） */
 .detail-header {
     position: relative;
     display: flex;
     align-items: center;
-    min-height: 200px;
+    min-height: var(--ds-header-image-size);
     overflow: hidden;
     padding-right: 40px;
 }
@@ -590,12 +597,19 @@ function playTrack(track: Track) {
 
 .detail-vinyl {
     position: absolute;
-    top: 50%;
-    right: -60px;
-    width: 300px;
-    height: 300px;
-    transform: translateY(-50%);
+    top: 100%;
+    right: 50%;
+    width: calc(var(--ds-header-image-size) * 2.8);
+    height: calc(var(--ds-header-image-size) * 2.8);
+    transform: translate(50%, -40%);
     pointer-events: none;
+    transition: all 0.3s;
+    opacity: 0.8;
+
+    &.selection {
+        transform: translate(50%, 10%);
+        opacity: 0;
+    }
 }
 
 .detail-vinyl-img {

@@ -76,10 +76,6 @@
                 </div>
             </div>
         </div>
-        <div class="right">
-            <section v-if="$router"></section>
-            <section v-else></section>
-        </div>
     </div>
 </template>
 
@@ -304,7 +300,7 @@ onBeforeUnmount(() => {
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 36px;
+    gap: 50px;
 }
 
 .nav {
