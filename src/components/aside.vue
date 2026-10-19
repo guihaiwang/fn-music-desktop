@@ -1,5 +1,5 @@
 <template>
-    <div class="aside-content" :class="{ 'is-collapsed': isCollapsed }">
+    <div class="aside-content" :class="{ 'is-collapsed': isCollapsed }" data-tauri-drag-region>
         <div class="user-dd">
             <DropdownMenu stretch :items="userItems" placement="bottom-end" @select="onUserSelect">
                 <div class="user" :title="auth.serverName || auth.serverUrl || '未连接服务器'">

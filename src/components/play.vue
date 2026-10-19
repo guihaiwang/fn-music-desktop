@@ -58,9 +58,10 @@
         <!-- 右：控制按钮 + 音量 -->
         <div class="controls">
             <span class="volume" :aria-label="`音量 ${Math.round(player.volume * 100)}%`">
+                <span class="volume-value">{{ Math.round(player.volume * 100) }}%</span>
                 <span class="volume-icon" v-html="SoundIcon"></span>
                 <input class="volume-bar" type="range" min="0" max="1" step="0.01" :value="player.volume"
-                    aria-label="音量" @input="onVolumeInput" />
+                    @wheel="onWheelHandle" aria-label="音量" @input="onVolumeInput" />
             </span>
         </div>
 
@@ -158,6 +159,28 @@ function togglePlayMode() {
     playMode.value = (playMode.value + 1) % 4
 }
 
+let wheelAcc = 0
+let resetTimer: number | undefined = undefined
+const WHEEL_UNIT = 15 // 标准一格总增量，固定120
+const RESET_TIME = 400 // 400ms无滚轮，清空累加
+function onWheelHandle(e: WheelEvent): void {
+    e.preventDefault()
+    wheelAcc += e.deltaY
+    clearTimeout(resetTimer)
+    resetTimer = setTimeout(() => {
+        wheelAcc = 0
+    }, RESET_TIME)
+    if (wheelAcc >= WHEEL_UNIT) {
+        player.volume = Math.min(1, player.volume + 0.01)
+        wheelAcc = 0
+        clearTimeout(resetTimer)
+    } else if (wheelAcc <= -WHEEL_UNIT) {
+        player.volume = Math.max(0, player.volume - 0.01)
+        wheelAcc = 0
+        clearTimeout(resetTimer)
+    }
+}
+
 onMounted(() => {
     void player.init()
 })
@@ -167,7 +190,7 @@ onMounted(() => {
 .play-tool {
     display: flex;
     align-items: center;
-    gap: 15px;
+    gap: 10px;
     width: 100%;
     height: 100%;
     padding: 0 20px;
@@ -324,8 +347,8 @@ onMounted(() => {
 
 .ctrl-btn {
     display: inline-flex;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     align-items: center;
     justify-content: center;
     border: 0;
@@ -348,7 +371,7 @@ onMounted(() => {
 /* ==================== 右：控制 ==================== */
 .controls {
     display: flex;
-    width: 140px;
+    width: 170px;
     flex: none;
     align-items: center;
     justify-content: flex-end;
@@ -357,11 +380,10 @@ onMounted(() => {
 
 .icon-slot {
     display: inline-flex;
-    width: 14px;
-    height: 14px;
     display: flex;
     align-items: center;
     justify-content: center;
+    font-size: 18px;
 }
 
 .icon-slot svg {
@@ -379,31 +401,30 @@ onMounted(() => {
 .volume {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     width: 100%;
     gap: 6px;
 }
 
 .volume-icon {
-    display: inline-flex;
     font-size: 20px;
     color: rgba(255, 255, 255, 0.6);
     cursor: pointer;
 }
 
-.volume-icon :deep(svg) {
-    display: block;
-    width: 100%;
-    height: 100%;
-}
-
 .volume-bar {
-    width: 110px;
+    width: 100px;
     height: 4px;
     appearance: none;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.16);
     outline: none;
     cursor: pointer;
+}
+
+.volume-value {
+    font-size: 12px;
+    width: 30px;
 }
 
 .volume-bar::-webkit-slider-thumb {

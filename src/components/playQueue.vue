@@ -211,9 +211,9 @@ function fmtDuration(ms: number): string {
 <style scoped>
 .play-queue {
     position: fixed;
-    top: 64px;
+    top: 56px;
     right: 0;
-    bottom: 84px;
+    bottom: 85px;
     z-index: 60;
     display: flex;
     width: 360px;
