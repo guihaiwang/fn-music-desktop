@@ -206,7 +206,7 @@ const containerClass = computed(() => {
 
     .play {
       border-top: 1px solid #ffffff1f;
-      flex: 0 0 90px;
+      flex: 0 0 86px;
 
       &.hidden {
         display: none;

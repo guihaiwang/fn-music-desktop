@@ -259,7 +259,7 @@ video {
     --chart-3: #525252;
     --chart-4: #404040;
     --chart-5: #262626;
-    --radius: .625rem;
+    --radius: 8px;
     --sidebar: #fafafa;
     --sidebar-foreground: #0a0a0a;
     --sidebar-primary: #171717;

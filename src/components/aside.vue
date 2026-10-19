@@ -65,6 +65,12 @@
                     </svg>
                 </div>
             </Transition>
+            <Transition name="aside">
+                <div class="button pin" @click="handlePinClick" title="置顶" v-show="!isCollapsed"
+                    :class="{ 'pin-active': isPinned }">
+                    <span v-html="Pin"></span>
+                </div>
+            </Transition>
         </div>
         <!-- 歌单右键菜单：全列表只渲染这一个实例，右键时按光标定位弹出（避免每行一个菜单组件） -->
         <DropdownMenu ref="plMenuRef" class="pl-menu-singleton" :items="contextItems" @select="onContextSelect">
@@ -99,10 +105,13 @@ import Scrollbar from './Scrollbar.vue'
 import Left from '../assets/iconfont/left.svg?raw'
 import Right from '../assets/iconfont/right.svg?raw'
 import Plus from '../assets/iconfont/plus.svg?raw'
+import Pin from '../assets/iconfont/pin.svg?raw'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const isPinned = ref(false)
 
 const LogoutIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`
 
@@ -332,6 +341,35 @@ function handleCollapse() {
         width.value = '220px'
     }
 }
+
+async function handlePinClick() {
+    if (isPinned.value) {
+        cancelWindowTop()
+    } else {
+        setWindowTop()
+    }
+    isPinned.value = await checkIsTop()
+}
+
+// 开启置顶
+async function setWindowTop() {
+    const win = getCurrentWindow()
+    await win.setAlwaysOnTop(true)
+}
+
+// 取消置顶
+async function cancelWindowTop() {
+    const win = getCurrentWindow()
+    await win.setAlwaysOnTop(false)
+}
+
+// 查询当前是否已经置顶
+async function checkIsTop() {
+    const win = getCurrentWindow()
+    const isOnTop = await win.isAlwaysOnTop()
+    console.log("是否置顶：", isOnTop)
+    return isOnTop
+}
 </script>
 
 <style scoped>
@@ -506,6 +544,7 @@ function handleCollapse() {
             align-items: center;
             justify-content: space-between;
             gap: 4px;
+            overflow: hidden;
         }
     }
 
@@ -565,6 +604,7 @@ function handleCollapse() {
         border-top: 1px solid #ffffff1f;
         padding-top: 10px;
         gap: 10px;
+        font-size: 16px;
     }
 
     .button {
@@ -579,9 +619,18 @@ function handleCollapse() {
         &:hover {
             background-color: #ffffff1f;
         }
+
+        &.pin-active {
+            /* background-color: #ffffff14; */
+            color: #2ecc71;
+        }
     }
 
-    .aside-enter-active,
+    .aside-enter-active {
+        transition: opacity 0.3s ease;
+        transition-delay: 0.15s;
+    }
+
     .aside-leave-active {
         transition: opacity 0.3s ease;
     }
