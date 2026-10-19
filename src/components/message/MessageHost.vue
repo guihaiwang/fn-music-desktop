@@ -108,6 +108,10 @@ const stackOffset = computed(() => messageList[0]?.offset ?? 24);
 
 .fnm-message__text {
   min-width: 0;
+  /* 单行展示：不换行，超出省略号隐藏 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .fnm-message__close {

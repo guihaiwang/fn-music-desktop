@@ -2,9 +2,11 @@
     <div class="play-tool">
         <!-- 左：封面 + 曲目信息 -->
         <div class="np">
-            <span class="np-cover">
+            <span class="np-cover" title="歌词" @click="lyricOpen = true">
                 <img v-if="cover" :src="cover" alt="" draggable="false" />
                 <span v-else class="np-cover-fallback" v-html="DefaultSongIcon"></span>
+                <!-- hover 遮罩：split 图标，点击打开全屏歌词 -->
+                <span class="np-cover-hover"><span class="icon-slot" v-html="SplitIcon"></span></span>
             </span>
             <span class="np-info">
                 <span class="np-title" :title="title">{{ title }}</span>
@@ -15,12 +17,13 @@
         <!-- 中：进度条 + 时间 + 控制按钮 + 音量-->
         <div class="progress">
             <div class="pro-up">
-                <button type="button" class="ctrl-btn" aria-label="播放模式切换" tabindex="-1" @click="togglePlayMode">
-                    <span class="icon-slot" v-html="playModeIcons[playMode]"></span>
-                </button>
                 <button type="button" class="ctrl-btn" aria-label="收藏" tabindex="-1"
                     :class="{ 'is-fav': player.current?.isFavorite }" @click="toggleFavorite(player.current)">
                     <span class="icon-slot" v-html="player.current?.isFavorite ? FavoriteIcon : UnFavoriteIcon"></span>
+                </button>
+                <button type="button" class="ctrl-btn" :aria-label="`播放模式：${playModeMeta[player.playMode].label}`"
+                    :title="playModeMeta[player.playMode].label" tabindex="-1" @click="player.cyclePlayMode()">
+                    <span class="icon-slot" v-html="playModeMeta[player.playMode].icon"></span>
                 </button>
                 <button type="button" class="ctrl-btn" aria-label="上一首" tabindex="-1" @click="player.prev()">
                     <span class="icon-slot" v-html="PrevIcon"></span>
@@ -33,7 +36,8 @@
                 <button type="button" class="ctrl-btn" aria-label="下一首" tabindex="-1" @click="player.next()">
                     <span class="icon-slot" v-html="NextIcon"></span>
                 </button>
-                <button type="button" class="ctrl-btn" aria-label="歌词" tabindex="-1" @click="togglePlayMode">
+                <button type="button" class="ctrl-btn ctrl-btn--lyric" aria-label="歌词" title="歌词" tabindex="-1"
+                    @click="lyricOpen = true">
                     <span class="icon-slot">词</span>
                 </button>
                 <button v-if="!player.roamMode" type="button" class="ctrl-btn" aria-label="播放列表" title="播放列表"
@@ -58,8 +62,13 @@
         <!-- 右：控制按钮 + 音量 -->
         <div class="controls">
             <span class="volume" :aria-label="`音量 ${Math.round(player.volume * 100)}%`">
-                <span class="volume-value">{{ Math.round(player.volume * 100) }}%</span>
-                <span class="volume-icon" v-html="SoundIcon"></span>
+                <!-- 音量数值：调整期间显示，停止调整 1s 后淡出（opacity 过渡，固定占位不位移） -->
+                <span class="volume-value" :class="{ 'is-visible': volumeVisible }">{{
+                    Math.round(player.volume * 100)
+                }}%</span>
+                <span class="volume-icon" :title="player.isMuted ? '取消静音' : '静音'"
+                    :aria-label="player.isMuted ? '取消静音' : '静音'" @click="onMuteToggle"
+                    v-html="player.isMuted ? MuteIcon : SoundIcon"></span>
                 <input class="volume-bar" type="range" min="0" max="1" step="0.01" :value="player.volume"
                     @wheel="onWheelHandle" aria-label="音量" @input="onVolumeInput" />
             </span>
@@ -67,6 +76,9 @@
 
         <!-- 播放列表抽屉（右侧滑出） -->
         <PlayQueue v-model:open="queueOpen" />
+
+        <!-- 全屏歌词弹窗 -->
+        <LyricOverlay v-model:open="lyricOpen" />
     </div>
 </template>
 
@@ -91,16 +103,15 @@ import RoamIcon from '../assets/iconfont/roam.svg?raw'
 import DefaultSongIcon from '../assets/iconfont/defaultSong.svg?raw'
 import FavoriteIcon from '../assets/iconfont/favorite.svg?raw'
 import UnFavoriteIcon from '../assets/iconfont/unfavorite.svg?raw'
-import LoopIcon from '../assets/iconfont/loop.svg?raw'
-import SingleIcon from '../assets/iconfont/single.svg?raw'
-import RandomIcon from '../assets/iconfont/random.svg?raw'
-import SequenceIcon from '../assets/iconfont/sequence.svg?raw'
+import MuteIcon from '../assets/iconfont/mute.svg?raw'
+import SplitIcon from '../assets/iconfont/split.svg?raw'
+import LyricOverlay from './lyricOverlay.vue'
+import { playModeMeta, PauseIcon } from '../utils/playerUi.ts'
 
-/** 暂停图标（iconfont 无 pause，内联双竖条） */
-const PauseIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`
-const playMode = ref(0)
 const player = usePlayerStore()
-const playModeIcons = [LoopIcon, SingleIcon, RandomIcon, SequenceIcon]
+
+/** 歌词弹窗开关（封面 hover 图标 / 词按钮打开） */
+const lyricOpen = ref(false)
 
 /** 播放列表抽屉开关 */
 const queueOpen = ref(false)
@@ -143,6 +154,28 @@ function onSeekCommit(e: Event): void {
 
 function onVolumeInput(e: Event): void {
     player.setVolume(Number((e.target as HTMLInputElement).value))
+    showVolumeValue()
+}
+
+/* ==================== 音量数值显隐 ====================
+ * 调整音量（滚轮 / 拖滑块 / 点静音）期间显示百分比，停止调整 1s 后淡出。
+ * 用 opacity 过渡且元素固定占位，显隐不引起布局位移。 */
+const volumeVisible = ref(false)
+let volumeHideTimer: number | undefined = undefined
+const VOLUME_HIDE_DELAY = 1000
+
+function showVolumeValue(): void {
+    volumeVisible.value = true
+    clearTimeout(volumeHideTimer)
+    volumeHideTimer = setTimeout(() => {
+        volumeVisible.value = false
+    }, VOLUME_HIDE_DELAY)
+}
+
+/* 静音：逻辑在 store（isMuted/toggleMute，歌词弹窗共用），这里包装一下顺带点亮音量数值 */
+function onMuteToggle(): void {
+    player.toggleMute()
+    showVolumeValue()
 }
 
 function fmtTime(secs: number): string {
@@ -153,10 +186,6 @@ function fmtTime(secs: number): string {
 function toggleFavorite(track: Track | null) {
     if (!track) return
     void toggleTrackFavorite(track)
-}
-
-function togglePlayMode() {
-    playMode.value = (playMode.value + 1) % 4
 }
 
 let wheelAcc = 0
@@ -171,13 +200,15 @@ function onWheelHandle(e: WheelEvent): void {
         wheelAcc = 0
     }, RESET_TIME)
     if (wheelAcc >= WHEEL_UNIT) {
-        player.volume = Math.min(1, player.volume + 0.01)
+        player.setVolume(player.volume + 0.01)
         wheelAcc = 0
         clearTimeout(resetTimer)
+        showVolumeValue()
     } else if (wheelAcc <= -WHEEL_UNIT) {
-        player.volume = Math.max(0, player.volume - 0.01)
+        player.setVolume(player.volume - 0.01)
         wheelAcc = 0
         clearTimeout(resetTimer)
+        showVolumeValue()
     }
 }
 
@@ -223,6 +254,31 @@ onMounted(() => {
     width: 100%;
     height: 100%;
     object-fit: cover;
+}
+
+/* hover 遮罩：split 图标，点击打开全屏歌词 */
+.np-cover-hover {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.15s;
+    cursor: pointer;
+}
+
+.np-cover:hover .np-cover-hover {
+    opacity: 1;
+}
+
+.np-cover-hover svg {
+    width: 18px;
+    height: 18px;
+    display: block;
 }
 
 .np-cover-fallback {
@@ -283,7 +339,7 @@ onMounted(() => {
         height: 50px;
         align-items: center;
         justify-content: center;
-        gap: 30px;
+        gap: 24px;
 
         .ctrl-btn--main {
             background: var(--ds-accent-red);
@@ -346,13 +402,17 @@ onMounted(() => {
 }
 
 .ctrl-btn {
-    display: inline-flex;
-    width: 36px;
-    height: 36px;
+    /* 固定尺寸 + 居中：收藏/播放暂停等图标互换时按钮盒不变，
+       避免切歌、播放状态切换时相邻按钮被推动产生抖动 */
+    display: flex;
     align-items: center;
     justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    overflow: hidden;
     border: 0;
-    border-radius: 999px;
+    border-radius: 50%;
     background: transparent;
     color: rgba(255, 255, 255, 0.75);
     cursor: pointer;
@@ -379,17 +439,13 @@ onMounted(() => {
 }
 
 .icon-slot {
-    display: inline-flex;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     font-size: 18px;
 }
 
+/* svg 改 block：脱离行内基线排版，v-html 换图标（收藏/取消收藏等）时
+   新旧节点绘制原点一致，避免 WebKit 亚像素取整差异造成的轻微抖动 */
 .icon-slot svg {
     display: block;
-    width: 100%;
-    height: 100%;
 }
 
 @keyframes bar-spin {
@@ -410,6 +466,11 @@ onMounted(() => {
     font-size: 20px;
     color: rgba(255, 255, 255, 0.6);
     cursor: pointer;
+    transition: color 0.15s;
+}
+
+.volume-icon:hover {
+    color: rgba(255, 255, 255, 0.9);
 }
 
 .volume-bar {
@@ -425,6 +486,17 @@ onMounted(() => {
 .volume-value {
     font-size: 12px;
     width: 30px;
+    user-select: none;
+    -webkit-user-select: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    /* 常驻合成层：WebKit bug 307471——opacity 过渡开始/结束时图层增减，会让相邻内联
+       SVG（音量图标）在合成/非合成两条绘制路径间切换，亚像素取整不一致导致抖动 ≤1px */
+    will-change: opacity;
+}
+
+.volume-value.is-visible {
+    opacity: 1;
 }
 
 .volume-bar::-webkit-slider-thumb {

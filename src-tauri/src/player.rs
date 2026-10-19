@@ -910,10 +910,16 @@ impl Player {
     }
 
     pub fn play(&self) -> Result<(), String> {
-        if *self.state.lock().unwrap() == PlayState::Paused {
-            self.shared.clock.lock().unwrap().started_at = Some(Instant::now());
-            self.player.play();
-            self.emit(self.state_payload(PlayState::Playing, None));
+        let state = self.state.lock().unwrap().clone();
+        match state {
+            PlayState::Paused => {
+                self.shared.clock.lock().unwrap().started_at = Some(Instant::now());
+                self.player.play();
+                self.emit(self.state_payload(PlayState::Playing, None));
+            }
+            // 播放完（Ended）再按播放：回到开头重播（解码线程保活，seek(0) 走重播语义）
+            PlayState::Ended => self.seek(0.0)?,
+            _ => {}
         }
         Ok(())
     }
@@ -948,18 +954,25 @@ impl Player {
         let Some(tx) = tx else {
             return Err("当前没有播放任务".into());
         };
-        // rodio 的 clear() 内部会 pause()：seek 前在播放的话，清队列后必须补 play()
-        let resume = *self.state.lock().unwrap() == PlayState::Playing;
+        let state = self.state.lock().unwrap().clone();
+        // rodio 的 clear() 内部会 pause()：播放中 seek 后必须补 play()。
+        // Ended（播放完）后 seek = 从目标位置重新开播（解码线程 EOF 后保活可响应）
+        let restart = state == PlayState::Ended;
+        let resume = restart || state == PlayState::Playing;
         tx.send(Cmd::Seek {
             position: secs,
             resume,
         })
         .map_err(|_| "播放器已停止".to_string())?;
-        // 时钟对齐：播放中重新起表；暂停中停在目标
+        // 时钟对齐：播放中重新起表；暂停中停在目标；Ended 重播从目标起表
         let mut clock = self.shared.clock.lock().unwrap();
-        let playing = clock.started_at.is_some();
+        let playing = clock.started_at.is_some() || restart;
         clock.base = secs;
         clock.started_at = if playing { Some(Instant::now()) } else { None };
+        drop(clock);
+        if restart {
+            self.emit(self.state_payload(PlayState::Playing, None));
+        }
         Ok(())
     }
 
@@ -1129,112 +1142,171 @@ fn decode_loop(
     let mut samples: Vec<f32> = Vec::with_capacity(64 * 1024);
     let mut last_spec = None;
 
+    /// 在解码线程内执行 seek：symphonia 跳转 + 复位解码器 + 清空播放队列。
+    /// rodio 0.23 的 Player::clear() 内部会 pause()：resume=true 时必须补 play()，
+    /// 否则清队列后新样本排队不出声（时间照走）。返回是否成功。
+    fn seek_format(
+        format: &mut dyn symphonia::core::formats::FormatReader,
+        decoder: &mut dyn symphonia::core::codecs::audio::AudioDecoder,
+        queue: &rodio::Player,
+        samples: &mut Vec<f32>,
+        track_id: u32,
+        t: f64,
+        resume: bool,
+        report_err: &dyn Fn(String),
+    ) -> bool {
+        match format.seek(
+            // Coarse：直接跳到目标附近的帧，避免 Accurate 的多次探测式
+            // seek 在网络源上反复触发 Range 重取
+            SeekMode::Coarse,
+            SeekTo::Time {
+                // 秒 → symphonia Time（0.6 用 try_from_secs_f64 取代 Time::new）
+                time: Time::try_from_secs_f64(t).unwrap_or(Time::ZERO),
+                track_id: Some(track_id),
+            },
+        ) {
+            Ok(_) => {
+                let _ = decoder.reset();
+                queue.clear();
+                samples.clear();
+                if resume {
+                    queue.play();
+                }
+                true
+            }
+            Err(e) => {
+                report_err(format!("seek 失败: {e}"));
+                false
+            }
+        }
+    }
+
+    // 会话循环：流播完（EOF）后线程不再退出，阻塞等待 seek 回跳重播
+    // （单曲循环 / 播完后点播放 / Ended 后拖进度）；Abort 或发送端关闭（teardown）才退出。
+    // 此前播完线程即退出，Ended 后 seek 报「播放器已停止」、play 无效，引擎成死壳。
     loop {
-        // 命令处理
-        while let Ok(cmd) = cmd_rx.try_recv() {
-            match cmd {
-                Cmd::Abort => return,
-                Cmd::Seek {
-                    position: t,
-                    resume,
-                } => {
-                    let seek_res = format.seek(
-                        // Coarse：直接跳到目标附近的帧，避免 Accurate 的多次探测式
-                        // seek 在网络源上反复触发 Range 重取
-                        SeekMode::Coarse,
-                        SeekTo::Time {
-                            // 秒 → symphonia Time（0.6 用 try_from_secs_f64 取代 Time::new）
-                            time: Time::try_from_secs_f64(t).unwrap_or(Time::ZERO),
-                            track_id: Some(track_id),
-                        },
-                    );
-                    match seek_res {
-                        Ok(_) => {
-                            let _ = decoder.reset();
-                            // rodio 0.23 的 Player::clear() 内部仍会 pause()：播放中 seek 后
-                            // 必须补 play()，否则新样本排队不出声（时间照走）
-                            queue.clear();
-                            samples.clear();
-                            if resume {
-                                queue.play();
-                            }
-                        }
-                        Err(e) => emit_err(format!("seek 失败: {e}")),
+        // ---- 解码循环：读包 → 解码 → 分批入队；流结束（EOF）后落到下方保活段 ----
+        loop {
+            // 命令处理
+            while let Ok(cmd) = cmd_rx.try_recv() {
+                match cmd {
+                    Cmd::Abort => return,
+                    Cmd::Seek {
+                        position: t,
+                        resume,
+                    } => {
+                        seek_format(
+                            &mut *format,
+                            &mut *decoder,
+                            &queue,
+                            &mut samples,
+                            track_id,
+                            t,
+                            resume,
+                            &emit_err,
+                        );
                     }
                 }
             }
-        }
 
-        if source_shared.cancel() || !alive(generation) {
-            return;
-        }
-
-        // symphonia 0.6：next_packet 返回 Result<Option<Packet>>，None 即流正常结束
-        let packet = match format.next_packet() {
-            Ok(Some(p)) => p,
-            Ok(None) => break, // 正常播完
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                break; // 正常播完
-            }
-            Err(e) => {
-                emit_err(format!("音频流读取错误: {e}"));
+            if source_shared.cancel() || !alive(generation) {
                 return;
             }
-        };
-        if packet.track_id != track_id {
-            continue;
-        }
 
-        match decoder.decode(&packet) {
-            Ok(decoded) => {
-                // symphonia 0.6 返回 GenericAudioBufferRef：直接转成 f32 交错样本追加
-                let spec = decoded.spec().clone();
-                let start = samples.len();
-                samples.resize(start + decoded.samples_interleaved(), 0.0);
-                decoded.copy_to_slice_interleaved(&mut samples[start..]);
-                last_spec = Some(spec.clone());
+            // symphonia 0.6：next_packet 返回 Result<Option<Packet>>，None 即流正常结束
+            let packet = match format.next_packet() {
+                Ok(Some(p)) => p,
+                Ok(None) => break, // 正常播完
+                Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    break; // 正常播完
+                }
+                Err(e) => {
+                    emit_err(format!("音频流读取错误: {e}"));
+                    return;
+                }
+            };
+            if packet.track_id != track_id {
+                continue;
+            }
 
-                // 每 ~200ms 入队一批；积压 >8 批（约 1.6s）时等待，防内存暴涨
-                let target = (spec.rate() as usize * spec.channels().count() / 5).max(1);
-                if samples.len() >= target {
-                    if source_shared.cancel() || !alive(generation) {
-                        return;
-                    }
-                    queue.append(rodio::buffer::SamplesBuffer::new(
-                        channel_count(spec.channels().count()),
-                        sample_rate(spec.rate()),
-                        std::mem::take(&mut samples),
-                    ));
-                    while queue.len() > 8 {
+            match decoder.decode(&packet) {
+                Ok(decoded) => {
+                    // symphonia 0.6 返回 GenericAudioBufferRef：直接转成 f32 交错样本追加
+                    let spec = decoded.spec().clone();
+                    let start = samples.len();
+                    samples.resize(start + decoded.samples_interleaved(), 0.0);
+                    decoded.copy_to_slice_interleaved(&mut samples[start..]);
+                    last_spec = Some(spec.clone());
+
+                    // 每 ~200ms 入队一批；积压 >8 批（约 1.6s）时等待，防内存暴涨
+                    let target = (spec.rate() as usize * spec.channels().count() / 5).max(1);
+                    if samples.len() >= target {
                         if source_shared.cancel() || !alive(generation) {
                             return;
                         }
-                        std::thread::sleep(Duration::from_millis(50));
+                        queue.append(rodio::buffer::SamplesBuffer::new(
+                            channel_count(spec.channels().count()),
+                            sample_rate(spec.rate()),
+                            std::mem::take(&mut samples),
+                        ));
+                        while queue.len() > 8 {
+                            if source_shared.cancel() || !alive(generation) {
+                                return;
+                            }
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
                     }
                 }
-            }
-            Err(SymError::DecodeError(_)) => continue, // 坏包跳过
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                break;
-            }
-            Err(e) => {
-                emit_err(format!("解码错误: {e}"));
-                return;
+                Err(SymError::DecodeError(_)) => continue, // 坏包跳过
+                Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    break;
+                }
+                Err(e) => {
+                    emit_err(format!("解码错误: {e}"));
+                    return;
+                }
             }
         }
-    }
 
-    // 不足一批的尾巴
-    if !samples.is_empty() && alive(generation) {
-        if let Some(spec) = last_spec {
-            queue.append(rodio::buffer::SamplesBuffer::new(
-                channel_count(spec.channels().count()),
-                sample_rate(spec.rate()),
-                samples,
-            ));
+        // 不足一批的尾巴
+        if !samples.is_empty() && alive(generation) {
+            if let Some(spec) = &last_spec {
+                queue.append(rodio::buffer::SamplesBuffer::new(
+                    channel_count(spec.channels().count()),
+                    sample_rate(spec.rate()),
+                    // take 而非 move：会话循环可能多次走到这里（seek 回跳后再次播完）
+                    std::mem::take(&mut samples),
+                ));
+            }
+        }
+        *shared.finished.lock().unwrap() = true;
+
+        // ---- 播完保活：阻塞等命令；seek 回跳成功则清 finished、回到解码循环重播 ----
+        match cmd_rx.recv() {
+            Ok(Cmd::Abort) => return,
+            Ok(Cmd::Seek {
+                position: t,
+                resume,
+            }) => {
+                if seek_format(
+                    &mut *format,
+                    &mut *decoder,
+                    &queue,
+                    &mut samples,
+                    track_id,
+                    t,
+                    resume,
+                    &emit_err,
+                ) {
+                    // 流「复活」：重新进入上方解码循环，next_packet 从 seek 目标继续出包
+                    *shared.finished.lock().unwrap() = false;
+                }
+                // seek 失败则维持 ended：外层循环重进解码循环后 next_packet 仍为 None，
+                // 会再次落到这里继续等待
+            }
+            Err(_) => return, // 发送端已关闭（teardown 换曲/停止）
         }
     }
-    *shared.finished.lock().unwrap() = true;
 }
 
 /* ==================== tauri 命令 ==================== */

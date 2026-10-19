@@ -27,12 +27,17 @@ import { eventApi, roamApi } from "../api/music"
 const LS_VOLUME = "fnm.volume"
 const LS_PLAY_MODE = "fnm.playMode"
 
-/** 播放模式：顺序 / 列表循环 / 单曲循环 */
-export type PlayMode = "order" | "loop" | "single"
+/** 播放模式：顺序 / 列表循环 / 单曲循环 / 随机 */
+export type PlayMode = "order" | "loop" | "single" | "random"
+
+/** 模式按钮的轮转顺序：顺序播放 → 列表循环 → 单曲循环 → 随机播放 */
+export const PLAY_MODE_CYCLE: PlayMode[] = ["order", "loop", "single", "random"]
 
 function readVolume(): number {
   try {
-    const v = Number(localStorage.getItem(LS_VOLUME))
+    const raw = localStorage.getItem(LS_VOLUME)
+    if (raw == null) return 0.7 // 首次启动无存储值：Number(null) 是 0，不能走通用解析
+    const v = Number(raw)
     return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.7
   } catch {
     return 0.7
@@ -42,7 +47,7 @@ function readVolume(): number {
 function readPlayMode(): PlayMode {
   try {
     const m = localStorage.getItem(LS_PLAY_MODE)
-    if (m === "order" || m === "loop" || m === "single") return m
+    if (m === "order" || m === "loop" || m === "single" || m === "random") return m
   } catch {
     /* ignore */
   }
@@ -98,7 +103,7 @@ export const usePlayerStore = defineStore("player", () => {
 
   const current = computed<Track | null>(() => queue.value[index.value] ?? null)
 
-  /** 播放模式（抽屉头部循环按钮切换）：顺序 / 列表循环 / 单曲循环 */
+  /** 播放模式（播放栏模式按钮循环切换）：顺序 / 列表循环 / 单曲循环 / 随机 */
   const playMode = ref<PlayMode>(readPlayMode())
 
   /** 漫游播放模式：播放序列由服务端按 deviceId 驱动，本地队列只保留当前一首 */
@@ -134,9 +139,10 @@ export const usePlayerStore = defineStore("player", () => {
     duration.value = (queue.value[index.value]?.duration ?? 0) / 1000
   }
 
+  /** 播放模式按钮：按 PLAY_MODE_CYCLE 轮转并持久化 */
   function cyclePlayMode(): void {
-    playMode.value =
-      playMode.value === "order" ? "loop" : playMode.value === "loop" ? "single" : "order"
+    const i = PLAY_MODE_CYCLE.indexOf(playMode.value)
+    playMode.value = PLAY_MODE_CYCLE[(i + 1) % PLAY_MODE_CYCLE.length]
     try {
       localStorage.setItem(LS_PLAY_MODE, playMode.value)
     } catch {
@@ -273,6 +279,15 @@ export const usePlayerStore = defineStore("player", () => {
     await applyRoamState(state)
   }
 
+  /** 随机模式选下一首的索引：排除当前曲目（队列只有一首时原地重播） */
+  function pickRandomIndex(): number {
+    const n = queue.value.length
+    if (n <= 1) return Math.max(index.value, 0)
+    let i = index.value
+    while (i === index.value) i = Math.floor(Math.random() * n)
+    return i
+  }
+
   async function next(auto = false): Promise<void> {
     if (!queue.value.length) return
     // 漫游模式：调度由服务端序列决定，忽略本地播放模式
@@ -284,10 +299,10 @@ export const usePlayerStore = defineStore("player", () => {
       }
       return
     }
-    // 单曲循环：自然播完原地重播；手动点下一首仍切歌
+    // 单曲循环：自然播完原地重播；手动点下一首仍切歌。
+    // seekTo 已向引擎发 playerSeek；引擎对 Ended 态的 seek 按「从目标重播」处理
     if (auto && playMode.value === "single") {
       await seekTo(0)
-      invokeSafe(playerSeek(0))
       if (!playing.value) invokeSafe(playerPlay())
       return
     }
@@ -299,6 +314,13 @@ export const usePlayerStore = defineStore("player", () => {
       await playResolved(forward)
       return
     }
+    // 随机模式：队列内随机跳一首（排除当前曲目），手动/自动下一曲同规则
+    if (playMode.value === "random") {
+      recordLeaving()
+      index.value = pickRandomIndex()
+      await loadCurrent()
+      return
+    }
     if (index.value < queue.value.length - 1) {
       recordLeaving()
       index.value += 1
@@ -308,8 +330,9 @@ export const usePlayerStore = defineStore("player", () => {
       index.value = 0
       await loadCurrent()
     } else if (auto) {
-      // 队尾：停止
-      invokeSafe(playerStop())
+      // 队尾：停在此处但不 teardown 引擎（保持 Ended 态）——
+      // 再点播放可重播当前曲目、拖进度也能恢复出声；
+      // playerStop() 会拆掉整个播放任务，之后 play/seek 都无法唤回
       playing.value = false
       position.value = 0
     } else {
@@ -331,11 +354,8 @@ export const usePlayerStore = defineStore("player", () => {
       }
       return
     }
-    // 播放超过 3s 时回到开头（通用播放器习惯）
-    if (position.value > 3) {
-      await seekTo(0)
-      return
-    }
+    // 上一曲始终走切歌逻辑（与漫游模式行为一致），不再「播过 3s 就回到开头」；
+    // 仅在没有可回退的历史曲目时退化为回到当前曲目开头
     const prevTrack = history.value.pop()
     if (!prevTrack) {
       await seekTo(0)
@@ -412,6 +432,23 @@ export const usePlayerStore = defineStore("player", () => {
       /* ignore */
     }
     invokeSafe(playerSetVolume(volume.value))
+  }
+
+  /* ---- 静音切换（播放栏/歌词弹窗共用）----
+   * 音量 0 即视为静音态（拖滑块拉到 0 图标同样变 mute）；
+   * 恢复时回到静音前的音量，之前就是 0 则回落到默认 70%。 */
+  const isMuted = computed(() => volume.value <= 0)
+  let lastAudibleVolume = 0
+  watch(
+    volume,
+    (v) => {
+      if (v > 0) lastAudibleVolume = v
+    },
+    { immediate: true },
+  )
+
+  function toggleMute(): void {
+    setVolume(isMuted.value ? (lastAudibleVolume > 0 ? lastAudibleVolume : 0.7) : 0)
   }
 
   /* ==================== 引擎事件 ==================== */
@@ -524,6 +561,8 @@ export const usePlayerStore = defineStore("player", () => {
     clearQueue,
     seekTo,
     setVolume,
+    isMuted,
+    toggleMute,
     setUiDragging,
     init,
   }
