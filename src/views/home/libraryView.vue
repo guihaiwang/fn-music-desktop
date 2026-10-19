@@ -230,11 +230,22 @@ function onTrackContextAction(payload: { action: string; track: Track }) {
     console.info(`[library] track context action: ${payload.action}`, payload.track)
 }
 
-/* ==================== 播放占位（待播放器 store） ==================== */
+/* ==================== 播放（播放器 store） ==================== */
 
-/** 随机漫游：随机顺序播放全部（播放器 store 接入前占位） */
-function playShuffle() {
-    console.info(`[library] shuffle roam: ${tracks.value.length} tracks`)
+/** 随机漫游请求进行中（防重复触发） */
+const roamPending = ref(false)
+
+/** 随机漫游：调用播放器 store 的 startRoam（序列由服务端 roam-start 驱动） */
+async function playShuffle() {
+    if (roamPending.value) return
+    roamPending.value = true
+    try {
+        await player.startRoam()
+    } catch (e) {
+        message.error(e instanceof ApiError ? e.message : '漫游播放失败')
+    } finally {
+        roamPending.value = false
+    }
 }
 
 function playTrack(track: Track) {

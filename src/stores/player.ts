@@ -6,9 +6,9 @@
  * - 凭据：从 auth store 取 serverUrl/token，每次 load 携带
  * - 浏览器预览（无 Tauri）下 invoke 会失败，静默降级为仅记录
  */
-import { defineStore } from "pinia";
-import { computed, ref, watch } from "vue";
-import type { Track } from "../api/models";
+import { defineStore } from "pinia"
+import { computed, ref, watch } from "vue"
+import type { RoamState, Track } from "../api/models"
 import {
   onPlayerProgress,
   onPlayerState,
@@ -19,57 +19,58 @@ import {
   playerSetVolume,
   playerStop,
   type PlayerStateEvent,
-} from "../api/player";
-import { useAuthStore } from "./auth";
-import { message } from "../components/message/message";
+} from "../api/player"
+import { useAuthStore } from "./auth"
+import { message } from "../components/message/message"
+import { eventApi, roamApi } from "../api/music"
 
-const LS_VOLUME = "fnm.volume";
-const LS_PLAY_MODE = "fnm.playMode";
+const LS_VOLUME = "fnm.volume"
+const LS_PLAY_MODE = "fnm.playMode"
 
 /** 播放模式：顺序 / 列表循环 / 单曲循环 */
-export type PlayMode = "order" | "loop" | "single";
+export type PlayMode = "order" | "loop" | "single"
 
 function readVolume(): number {
   try {
-    const v = Number(localStorage.getItem(LS_VOLUME));
-    return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.7;
+    const v = Number(localStorage.getItem(LS_VOLUME))
+    return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.7
   } catch {
-    return 0.7;
+    return 0.7
   }
 }
 
 function readPlayMode(): PlayMode {
   try {
-    const m = localStorage.getItem(LS_PLAY_MODE);
-    if (m === "order" || m === "loop" || m === "single") return m;
+    const m = localStorage.getItem(LS_PLAY_MODE)
+    if (m === "order" || m === "loop" || m === "single") return m
   } catch {
     /* ignore */
   }
-  return "order";
+  return "order"
 }
 
-const LS_QUEUE = "fnm.queue";
+const LS_QUEUE = "fnm.queue"
 
 /** 恢复上次退出时的播放队列（不自动播放，当前曲目显示在播放栏，按播放键即续播） */
 function readQueue(): { queue: Track[]; index: number } | null {
   try {
-    const raw = localStorage.getItem(LS_QUEUE);
-    if (!raw) return null;
-    const saved = JSON.parse(raw) as { queue?: Track[]; index?: number };
-    if (!Array.isArray(saved.queue) || saved.queue.length === 0) return null;
+    const raw = localStorage.getItem(LS_QUEUE)
+    if (!raw) return null
+    const saved = JSON.parse(raw) as { queue?: Track[]; index?: number }
+    if (!Array.isArray(saved.queue) || saved.queue.length === 0) return null
     const index =
       typeof saved.index === "number" && saved.index >= 0 && saved.index < saved.queue.length
         ? saved.index
-        : 0;
-    return { queue: saved.queue, index };
+        : 0
+    return { queue: saved.queue, index }
   } catch {
-    return null;
+    return null
   }
 }
 
 function saveQueue(queue: Track[], index: number): void {
   try {
-    localStorage.setItem(LS_QUEUE, JSON.stringify({ queue, index }));
+    localStorage.setItem(LS_QUEUE, JSON.stringify({ queue, index }))
   } catch {
     /* 容量超限等静默忽略 */
   }
@@ -77,37 +78,48 @@ function saveQueue(queue: Track[], index: number): void {
 
 /** 无 Tauri 环境（浏览器预览）下 invoke 抛错，静默降级 */
 function invokeSafe(p: Promise<unknown>): void {
-  p.catch((e) => console.info("[player] invoke unavailable:", e));
+  p.catch((e) => console.info("[player] invoke unavailable:", e))
 }
 
 export const usePlayerStore = defineStore("player", () => {
-  const auth = useAuthStore();
+  const auth = useAuthStore()
 
   /* ==================== 状态 ==================== */
 
-  const restored = readQueue();
-  const queue = ref<Track[]>(restored?.queue ?? []);
-  const index = ref(restored ? restored.index : -1);
-  const playing = ref(false);
-  const loading = ref(false);
-  const position = ref(0);
-  const duration = ref(0);
-  const volume = ref(readVolume());
-  const error = ref<string | null>(null);
+  const restored = readQueue()
+  const queue = ref<Track[]>(restored?.queue ?? [])
+  const index = ref(restored ? restored.index : -1)
+  const playing = ref(false)
+  const loading = ref(false)
+  const position = ref(0)
+  const duration = ref(0)
+  const volume = ref(readVolume())
+  const error = ref<string | null>(null)
 
-  const current = computed<Track | null>(() => queue.value[index.value] ?? null);
+  const current = computed<Track | null>(() => queue.value[index.value] ?? null)
 
   /** 播放模式（抽屉头部循环按钮切换）：顺序 / 列表循环 / 单曲循环 */
-  const playMode = ref<PlayMode>(readPlayMode());
+  const playMode = ref<PlayMode>(readPlayMode())
+
+  /** 漫游播放模式：播放序列由服务端按 deviceId 驱动，本地队列只保留当前一首 */
+  const roamMode = ref(false)
+  /** 漫游模式当前曲目的 roamId（next/previous 请求的 relativeRoamId） */
+  const roamCurrentId = ref("")
 
   /** 引擎当前加载的曲目 guid（未加载 / 已换歌时 play/seek 需要先 load） */
-  const engineGuid = ref("");
+  const engineGuid = ref("")
 
   /** 用户正在拖进度条：期间丢弃引擎的进度/状态位置回写，防止滑块被拽回旧值 */
-  const uiDragging = ref(false);
+  const uiDragging = ref(false)
 
   function setUiDragging(v: boolean): void {
-    uiDragging.value = v;
+    uiDragging.value = v
+  }
+
+  /** 退出漫游模式：任何正常播放入口（整表/单曲/点队列行等）都会调用，恢复本地队列调度 */
+  function exitRoam(): void {
+    roamMode.value = false
+    roamCurrentId.value = ""
   }
 
   /* 队列/当前曲目变化 → 持久化（removeAt 的 splice 属于原地变更，需 deep） */
@@ -115,18 +127,18 @@ export const usePlayerStore = defineStore("player", () => {
     [queue, index],
     () => saveQueue(queue.value, index.value),
     { deep: true },
-  );
+  )
 
   /* 恢复的队列：播放栏先显示上次曲目的时长（引擎未加载，进度从 0 开始） */
   if (restored) {
-    duration.value = (queue.value[index.value]?.duration ?? 0) / 1000;
+    duration.value = (queue.value[index.value]?.duration ?? 0) / 1000
   }
 
   function cyclePlayMode(): void {
     playMode.value =
-      playMode.value === "order" ? "loop" : playMode.value === "loop" ? "single" : "order";
+      playMode.value === "order" ? "loop" : playMode.value === "loop" ? "single" : "order"
     try {
-      localStorage.setItem(LS_PLAY_MODE, playMode.value);
+      localStorage.setItem(LS_PLAY_MODE, playMode.value)
     } catch {
       /* ignore */
     }
@@ -140,25 +152,25 @@ export const usePlayerStore = defineStore("player", () => {
       album: t.album?.name ?? "",
       format: t.audioSpec?.format ?? "",
       durationMs: t.duration > 0 ? t.duration : undefined,
-    };
+    }
   }
 
   /* ==================== 引擎命令 ==================== */
 
   async function loadCurrent(): Promise<void> {
-    const t = current.value;
-    if (!t) return;
-    loading.value = true;
-    error.value = null;
-    position.value = 0;
-    duration.value = (t.duration ?? 0) / 1000;
-    updateMediaSession(t);
+    const t = current.value
+    if (!t) return
+    loading.value = true
+    error.value = null
+    position.value = 0
+    duration.value = (t.duration ?? 0) / 1000
+    updateMediaSession(t)
     try {
-      await playerLoad(auth.serverUrl, auth.token, trackMeta(t));
+      await playerLoad(auth.serverUrl, auth.token, trackMeta(t))
     } catch (e) {
-      loading.value = false;
-      error.value = e instanceof Error ? e.message : String(e);
-      console.error("[player] load failed:", e);
+      loading.value = false
+      error.value = e instanceof Error ? e.message : String(e)
+      console.error("[player] load failed:", e)
     }
   }
 
@@ -169,245 +181,319 @@ export const usePlayerStore = defineStore("player", () => {
    * - 主动切新歌（playTrack/playAll/playAt/队列前进）会清空 future
    * - 队列本身只维护 index（当前曲目），不额外存「正在播放」字段
    */
-  const history = ref<Track[]>([]);
-  const future = ref<Track[]>([]);
-  const HISTORY_MAX = 200;
+  const history = ref<Track[]>([])
+  const future = ref<Track[]>([])
+  const HISTORY_MAX = 200
 
   /** 离开当前曲目：压入已播放栈并作废回退路径 */
   function recordLeaving(): void {
-    const cur = current.value;
-    if (!cur) return;
+    const cur = current.value
+    if (!cur) return
     if (history.value[history.value.length - 1]?.guid !== cur.guid) {
-      history.value.push(cur);
-      if (history.value.length > HISTORY_MAX) history.value.shift();
+      history.value.push(cur)
+      if (history.value.length > HISTORY_MAX) history.value.shift()
     }
-    future.value = [];
+    future.value = []
   }
 
   /** 播放指定曲目：优先定位在队列中，不在则插到当前曲目之前（保持队列有序） */
   async function playResolved(t: Track): Promise<void> {
-    const idx = queue.value.findIndex((x) => x.guid === t.guid);
+    const idx = queue.value.findIndex((x) => x.guid === t.guid)
     if (idx >= 0) {
-      index.value = idx;
+      index.value = idx
     } else if (index.value >= 0 && index.value < queue.value.length) {
-      queue.value.splice(index.value, 0, t);
+      queue.value.splice(index.value, 0, t)
     } else {
-      queue.value.push(t);
-      index.value = queue.value.length - 1;
+      queue.value.push(t)
+      index.value = queue.value.length - 1
     }
-    await loadCurrent();
+    await loadCurrent()
   }
 
   /** 单曲播放（无队列上下文时队列只有这一首） */
   async function playTrack(track: Track, list?: Track[]): Promise<void> {
-    recordLeaving();
+    exitRoam()
+    recordLeaving()
     if (list && list.length) {
-      const idx = list.findIndex((t) => t.guid === track.guid);
-      queue.value = list;
-      index.value = idx >= 0 ? idx : 0;
+      const idx = list.findIndex((t) => t.guid === track.guid)
+      queue.value = list
+      index.value = idx >= 0 ? idx : 0
     } else {
-      const idx = queue.value.findIndex((t) => t.guid === track.guid);
+      const idx = queue.value.findIndex((t) => t.guid === track.guid)
       if (idx >= 0) {
-        index.value = idx;
+        index.value = idx
       } else {
-        queue.value = [track];
-        index.value = 0;
+        queue.value = [track]
+        index.value = 0
       }
     }
-    await loadCurrent();
+    await loadCurrent()
   }
 
   /** 整表入队并从 start 开始播 */
   async function playAll(list: Track[], start = 0): Promise<void> {
-    if (!list.length) return;
-    recordLeaving();
-    queue.value = list;
-    index.value = Math.max(0, Math.min(start, list.length - 1));
-    await loadCurrent();
+    if (!list.length) return
+    exitRoam()
+    recordLeaving()
+    queue.value = list
+    index.value = Math.max(0, Math.min(start, list.length - 1))
+    await loadCurrent()
   }
 
   async function toggle(): Promise<void> {
-    if (!current.value) return;
+    if (!current.value) return
     // 引擎还没加载这首（如上次退出时恢复的队列）：先加载（加载即自动播放）
     if (!playing.value && engineGuid.value !== current.value.guid) {
-      await loadCurrent();
-      return;
+      await loadCurrent()
+      return
     }
-    if (playing.value) invokeSafe(playerPause());
-    else invokeSafe(playerPlay());
+    if (playing.value) invokeSafe(playerPause())
+    else invokeSafe(playerPlay())
+  }
+
+  /* ==================== 漫游播放 ==================== */
+
+  /** 应用漫游返回状态：记录 roamId，把队列重置为仅当前一首并加载播放 */
+  async function applyRoamState(state: RoamState): Promise<void> {
+    roamCurrentId.value = state.current.roamId
+    history.value = []
+    future.value = []
+    queue.value = [state.current.track]
+    index.value = 0
+    await loadCurrent()
+  }
+
+  /**
+   * 进入漫游模式：向服务端申请起点（序列由服务端按 deviceId 驱动）。
+   * API 失败时抛出，不改变现有播放状态，由调用方提示。
+   */
+  async function startRoam(): Promise<void> {
+    const state = await roamApi.start()
+    roamMode.value = true
+    await applyRoamState(state)
   }
 
   async function next(auto = false): Promise<void> {
-    if (!queue.value.length) return;
+    if (!queue.value.length) return
+    // 漫游模式：调度由服务端序列决定，忽略本地播放模式
+    if (roamMode.value) {
+      try {
+        await applyRoamState(await roamApi.next(roamCurrentId.value))
+      } catch (e) {
+        message.error(e instanceof Error ? e.message : "漫游下一首失败")
+      }
+      return
+    }
     // 单曲循环：自然播完原地重播；手动点下一首仍切歌
     if (auto && playMode.value === "single") {
-      await seekTo(0);
-      invokeSafe(playerSeek(0));
-      if (!playing.value) invokeSafe(playerPlay());
-      return;
+      await seekTo(0)
+      invokeSafe(playerSeek(0))
+      if (!playing.value) invokeSafe(playerPlay())
+      return
     }
-    const cur = current.value;
+    const cur = current.value
     // 先走回退栈：上一曲之后点下一曲 → 精确回到之前的曲目
-    const forward = future.value.pop();
+    const forward = future.value.pop()
     if (forward) {
-      if (cur) history.value.push(cur);
-      await playResolved(forward);
-      return;
+      if (cur) history.value.push(cur)
+      await playResolved(forward)
+      return
     }
     if (index.value < queue.value.length - 1) {
-      recordLeaving();
-      index.value += 1;
-      await loadCurrent();
+      recordLeaving()
+      index.value += 1
+      await loadCurrent()
     } else if (playMode.value === "loop") {
-      recordLeaving();
-      index.value = 0;
-      await loadCurrent();
+      recordLeaving()
+      index.value = 0
+      await loadCurrent()
     } else if (auto) {
       // 队尾：停止
-      invokeSafe(playerStop());
-      playing.value = false;
-      position.value = 0;
+      invokeSafe(playerStop())
+      playing.value = false
+      position.value = 0
     } else {
       // 手动点到队尾：回到第一首
-      recordLeaving();
-      index.value = 0;
-      await loadCurrent();
+      recordLeaving()
+      index.value = 0
+      await loadCurrent()
     }
   }
 
   async function prev(): Promise<void> {
+    // 漫游模式：上一首完全由服务端序列决定，**不走**「>3s 先回开头」与本地队列/历史逻辑，
+    // 也不能退出漫游模式（放最前面，否则播放中途点击会先被下面的 seek 分支拦截）
+    if (roamMode.value) {
+      try {
+        await applyRoamState(await roamApi.previous(roamCurrentId.value))
+      } catch (e) {
+        message.error(e instanceof Error ? e.message : "漫游上一首失败")
+      }
+      return
+    }
     // 播放超过 3s 时回到开头（通用播放器习惯）
     if (position.value > 3) {
-      await seekTo(0);
-      return;
+      await seekTo(0)
+      return
     }
-    const prevTrack = history.value.pop();
+    const prevTrack = history.value.pop()
     if (!prevTrack) {
-      await seekTo(0);
-      return;
+      await seekTo(0)
+      return
     }
-    const cur = current.value;
-    if (cur) future.value.push(cur);
-    await playResolved(prevTrack);
+    const cur = current.value
+    if (cur) future.value.push(cur)
+    await playResolved(prevTrack)
   }
 
   /** 播放队列中的第 i 首（播放列表抽屉点击行） */
   async function playAt(i: number): Promise<void> {
-    if (i < 0 || i >= queue.value.length) return;
+    if (i < 0 || i >= queue.value.length) return
+    exitRoam()
     if (i === index.value) {
       // 点的是当前曲目：引擎没加载就加载，已加载则从头重播
       if (engineGuid.value !== current.value?.guid) {
-        await loadCurrent();
-        return;
+        await loadCurrent()
+        return
       }
-      await seekTo(0);
-      if (!playing.value) invokeSafe(playerPlay());
-      return;
+      await seekTo(0)
+      if (!playing.value) invokeSafe(playerPlay())
+      return
     }
-    recordLeaving();
-    index.value = i;
-    await loadCurrent();
+    recordLeaving()
+    index.value = i
+    await loadCurrent()
   }
 
   /** 从队列移除第 i 首（右键菜单「从播放列表移除」） */
   async function removeAt(i: number): Promise<void> {
-    if (i < 0 || i >= queue.value.length) return;
-    queue.value.splice(i, 1);
+    if (i < 0 || i >= queue.value.length) return
+    exitRoam()
+    queue.value.splice(i, 1)
     if (queue.value.length === 0) {
-      index.value = -1;
-      invokeSafe(playerStop());
-      playing.value = false;
-      position.value = 0;
-      return;
+      index.value = -1
+      invokeSafe(playerStop())
+      playing.value = false
+      position.value = 0
+      return
     }
     if (i < index.value) {
-      index.value -= 1;
+      index.value -= 1
     } else if (i === index.value) {
       // 移除的是当前曲目：继续播队列里同一位置的下一首
-      index.value = Math.min(index.value, queue.value.length - 1);
-      await loadCurrent();
+      index.value = Math.min(index.value, queue.value.length - 1)
+      await loadCurrent()
     }
   }
 
   /** 清空播放列表（抽屉头部垃圾桶） */
   function clearQueue(): void {
-    queue.value = [];
-    index.value = -1;
-    history.value = [];
-    future.value = [];
-    invokeSafe(playerStop());
-    playing.value = false;
-    position.value = 0;
-    duration.value = 0;
+    exitRoam()
+    queue.value = []
+    index.value = -1
+    history.value = []
+    future.value = []
+    invokeSafe(playerStop())
+    playing.value = false
+    position.value = 0
+    duration.value = 0
   }
 
   async function seekTo(secs: number): Promise<void> {
-    position.value = secs;
-    invokeSafe(playerSeek(secs));
+    position.value = secs
+    invokeSafe(playerSeek(secs))
   }
 
   function setVolume(v: number): void {
-    volume.value = Math.max(0, Math.min(1, v));
+    volume.value = Math.max(0, Math.min(1, v))
     try {
-      localStorage.setItem(LS_VOLUME, String(volume.value));
+      localStorage.setItem(LS_VOLUME, String(volume.value))
     } catch {
       /* ignore */
     }
-    invokeSafe(playerSetVolume(volume.value));
+    invokeSafe(playerSetVolume(volume.value))
   }
 
   /* ==================== 引擎事件 ==================== */
 
-  function onState(e: PlayerStateEvent): void {
-    // 过期事件（guid 对不上当前队列项）直接丢弃
-    if (e.guid && current.value && e.guid !== current.value.guid) return;
-    engineGuid.value = e.guid;
-    playing.value = e.state === "playing";
-    loading.value = e.state === "loading";
-    // 拖动进度条期间不回写位置（引擎事件是旧值，会把滑块拽回去）
-    if (!uiDragging.value) position.value = e.position;
-    duration.value = e.duration > 0 ? e.duration : duration.value;
-    if (e.state === "error") {
-      error.value = e.message ?? "播放失败";
-      // 播放失败要停掉 UI 的「播放中」假象（进度在走但没有声音）
-      message.error(error.value);
-    }
-    if (e.state === "ended") {
-      playing.value = false;
-      void next(true);
+  /** 已上报过 track_play 的曲目 guid（同一首在同一次会话内只上报一次） */
+  let lastReportedGuid = ""
+
+  /**
+   * 上报 track_play 事件（服务端「最近播放」由该埋点驱动）。
+   * 埋点失败不影响播放，静默忽略。
+   */
+  async function reportTrackPlay(guid: string): Promise<void> {
+    try {
+      await eventApi.report({
+        events: [
+          {
+            eventType: "track_play",
+            occurredAt: Date.now(),
+            payload: { trackGUID: guid },
+          },
+        ],
+      })
+    } catch {
+      /* 埋点失败不阻塞播放 */
     }
   }
 
-  let started = false;
+  function onState(e: PlayerStateEvent): void {
+    // 过期事件（guid 对不上当前队列项）直接丢弃
+    if (e.guid && current.value && e.guid !== current.value.guid) return
+    engineGuid.value = e.guid
+    playing.value = e.state === "playing"
+    loading.value = e.state === "loading"
+    // 真正开始播放时上报 track_play（换曲才上报；暂停后续播不重复上报）
+    if (e.state === "playing" && e.guid && e.guid !== lastReportedGuid) {
+      lastReportedGuid = e.guid
+      void reportTrackPlay(e.guid)
+    }
+    // 拖动进度条期间不回写位置（引擎事件是旧值，会把滑块拽回去）
+    if (!uiDragging.value) position.value = e.position
+    duration.value = e.duration > 0 ? e.duration : duration.value
+    if (e.state === "error") {
+      error.value = e.message ?? "播放失败"
+      // 播放失败要停掉 UI 的「播放中」假象（进度在走但没有声音）
+      message.error(error.value)
+    }
+    if (e.state === "ended") {
+      playing.value = false
+      void next(true)
+    }
+  }
+
+  let started = false
 
   /** 在 App 挂载后调用一次（注册事件监听 + 恢复音量） */
   async function init(): Promise<void> {
-    if (started) return;
-    started = true;
-    await onPlayerState(onState);
+    if (started) return
+    started = true
+    await onPlayerState(onState)
     await onPlayerProgress((p) => {
-      if (p.guid && current.value && p.guid !== current.value.guid) return;
-      if (uiDragging.value) return; // 拖动中不回写
-      position.value = p.position;
-      duration.value = p.duration > 0 ? p.duration : duration.value;
-    });
-    invokeSafe(playerSetVolume(volume.value));
+      if (p.guid && current.value && p.guid !== current.value.guid) return
+      if (uiDragging.value) return // 拖动中不回写
+      position.value = p.position
+      duration.value = p.duration > 0 ? p.duration : duration.value
+    })
+    invokeSafe(playerSetVolume(volume.value))
   }
 
   /* ==================== MediaSession（系统媒体键/锁屏） ==================== */
 
   function updateMediaSession(t: Track): void {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.title,
         artist: (t.artists ?? []).map((a) => a.name).join(" / "),
         album: t.album?.name ?? "",
-      });
-      navigator.mediaSession.setActionHandler("play", () => void toggle());
-      navigator.mediaSession.setActionHandler("pause", () => void toggle());
-      navigator.mediaSession.setActionHandler("previoustrack", () => void prev());
-      navigator.mediaSession.setActionHandler("nexttrack", () => void next());
+      })
+      navigator.mediaSession.setActionHandler("play", () => void toggle())
+      navigator.mediaSession.setActionHandler("pause", () => void toggle())
+      navigator.mediaSession.setActionHandler("previoustrack", () => void prev())
+      navigator.mediaSession.setActionHandler("nexttrack", () => void next())
     } catch {
       /* ignore */
     }
@@ -425,6 +511,9 @@ export const usePlayerStore = defineStore("player", () => {
     error,
     playMode,
     cyclePlayMode,
+    roamMode,
+    roamCurrentId,
+    startRoam,
     playTrack,
     playAll,
     toggle,
@@ -437,5 +526,5 @@ export const usePlayerStore = defineStore("player", () => {
     setVolume,
     setUiDragging,
     init,
-  };
-});
+  }
+})

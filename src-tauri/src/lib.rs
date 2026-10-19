@@ -9,8 +9,19 @@ pub mod sso {
     pub mod sso_win;
 }
 
+pub mod audio_cache;
+pub mod dns;
+pub mod nas_http;
 pub mod nas_image;
+pub mod net_diag;
 pub mod player;
+/// 播放期间阻止系统睡眠/休眠（桌面平台适配）
+pub mod power;
+/// FN Connect 中继准入 cookie（mode=relay）的探测、缓存与自动写入
+pub mod relay;
+
+/// 浏览器 UA 伪装（fn Connect 入口/nginx 对无 UA 客户端可能拒绝）
+pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -41,22 +52,36 @@ pub fn run() {
             }
 
             // 构建主窗口
-            let win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            let mut win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("飞牛音乐")
                 .disable_drag_drop_handler()
                 .center()
                 .min_inner_size(860.0, 580.0)
                 .inner_size(1080.0, 700.0);
 
-            let win_builder = if cfg!(target_os = "windows") {
-                win_builder.decorations(false)
-            } else if cfg!(target_os = "macos") {
-                win_builder
+            // let win_builder = if cfg!(target_os = "windows") {
+            //     win_builder.decorations(false)
+            // } else if cfg!(target_os = "macos") {
+            //     win_builder
+            //         .hidden_title(true)
+            //         .title_bar_style(tauri::TitleBarStyle::Overlay)
+            // } else {
+            //     win_builder
+            // };
+
+            // Windows
+            #[cfg(target_os = "windows")]
+            {
+                win_builder = win_builder.decorations(false);
+            }
+
+            // macOS
+            #[cfg(target_os = "macos")]
+            {
+                win_builder = win_builder
                     .hidden_title(true)
-                    .title_bar_style(tauri::TitleBarStyle::Overlay)
-            } else {
-                win_builder
-            };
+                    .title_bar_style(tauri::TitleBarStyle::Overlay);
+            }
             let window = win_builder.build()?;
 
             let _ = app
@@ -79,9 +104,7 @@ pub fn run() {
             };
 
             #[cfg(debug_assertions)] // 仅在调试构建时包含此代码
-            {
-                main_window.open_devtools();
-            }
+            main_window.open_devtools();
 
             let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&quit_i])?;
@@ -126,7 +149,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sso::sso_win::open_sso_login,
             sso::sso_win::close_sso_login,
+            dns::nas_resolve,
+            nas_http::nas_http,
+            audio_cache::cache_stats,
+            audio_cache::cache_set_limit,
+            audio_cache::cache_clear,
             nas_image::fetch_nas_image,
+            net_diag::net_probe,
             player::player_load,
             player::player_play,
             player::player_pause,

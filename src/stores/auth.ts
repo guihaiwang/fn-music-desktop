@@ -62,6 +62,24 @@ export const useAuthStore = defineStore("auth", () => {
     localStorage.removeItem(LS_USER)
   }
 
+  /** 运行中遇到鉴权失败（HTTP 401 / 服务端 120001）时的全局处理器，由 router 注册 */
+  let unauthorizedHandler: (() => void) | null = null
+
+  /** 注册全局「鉴权失效」处理器 */
+  function setUnauthorizedHandler(handler: () => void) {
+    unauthorizedHandler = handler
+  }
+
+  /**
+   * 收到鉴权失败：清掉登录态并通知全局处理器（跳登录页）。
+   * 仅在有登录态时触发，避免登录页自身的失败请求反复触发。
+   */
+  function notifyUnauthorized(): void {
+    if (!isLoggedIn.value) return
+    clearSession()
+    unauthorizedHandler?.()
+  }
+
   return {
     serverUrl,
     serverName,
@@ -73,5 +91,7 @@ export const useAuthStore = defineStore("auth", () => {
     setServerName,
     setSession,
     clearSession,
+    setUnauthorizedHandler,
+    notifyUnauthorized,
   }
 })

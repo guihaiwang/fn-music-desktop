@@ -1,30 +1,24 @@
 <script setup lang="ts">
 import { platform } from '@tauri-apps/plugin-os'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { onMounted, ref } from 'vue'
 
 const currentPlatform = ref('')
-const minimize = useTemplateRef('titlebar-minimize')
-const close = useTemplateRef('titlebar-close')
 const isMaximized = ref(false)
+const appWindow = ref()
 
 
 onMounted(async () => {
   try {
-    const appWindow = getCurrentWindow()
-    isMaximized.value = await appWindow.isMaximized()
+    appWindow.value = getCurrentWindow()
+    isMaximized.value = await appWindow.value.isMaximized()
     currentPlatform.value = platform()
-    await appWindow.show()
+    await appWindow.value.show()
 
     if (currentPlatform.value == 'windows') {
-      appWindow.listen('tauri://resize', async () => {
-        isMaximized.value = await appWindow.isMaximized()
+      appWindow.value.listen('tauri://resize', async () => {
+        isMaximized.value = await appWindow.value.isMaximized()
       })
-
-      minimize.value
-        ?.addEventListener('click', () => appWindow.minimize())
-      close.value
-        ?.addEventListener('click', () => appWindow.hide())
     }
   } catch (error) {
     currentPlatform.value = ''
@@ -33,10 +27,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="titlebar" v-if="$route.name">
-    <div data-tauri-drag-region></div>
+  <div class="titlebar">
+    <template>
+      <div data-tauri-drag-region v-if="$route.name == 'login'"></div>
+      <div v-else class="null"></div>
+    </template>
     <div class="controls" v-if="currentPlatform == 'windows'">
-      <button ref="titlebar-minimize" title="最小化">
+      <button @click="appWindow.minimize()" title="最小化">
         <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
           <path d="M 3 8 H13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none" />
         </svg>
@@ -55,7 +52,7 @@ onMounted(async () => {
           </svg>
         </template>
       </button>
-      <button ref="titlebar-close" title="关闭">
+      <button ref="titlebar-close" title="关闭" @click="appWindow.hide()">
         <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
           <path d="M4.2 4.2 L11.8 11.8 M11.8 4.2 L4.2 11.8" stroke="currentColor" stroke-width="1.5"
             stroke-linecap="round" fill="none" />
@@ -79,10 +76,13 @@ onMounted(async () => {
   left: 0;
   right: 0;
   z-index: 1000;
+  pointer-events: none;
 }
 
 .titlebar>.controls {
   display: flex;
+  grid-column: 2;
+  pointer-events: auto;
 }
 
 .titlebar button {

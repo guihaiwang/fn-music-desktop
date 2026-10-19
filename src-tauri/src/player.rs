@@ -9,7 +9,7 @@
 //!   `player-progress`（约 400ms 一帧，仅播放中）
 //!
 //! 生命周期：每首歌一组「取流线程 + 解码线程 + 转码心跳线程」，由 SourceShared.cancel
-//! 终止；rodio Sink 全局唯一，切歌时 clear() 重建队列；generation 防止旧线程把残余
+//! 终止；rodio Player（播放队列）全局唯一，切歌时 clear() 重建队列；generation 防止旧线程把残余
 //! 样本写进新队列。
 //!
 //! 缓冲模型：窗口式缓冲 `data` 覆盖文件字节区间 [base, base+len)。
@@ -21,15 +21,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
+use symphonia::core::codecs::audio::{AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
 use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
 use symphonia::core::io::MediaSource;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
-use symphonia::core::units::Time;
+use symphonia::core::units::{Time, Timestamp};
 use tauri::{Emitter, Manager};
 
 /// 本地（symphonia）解不了的格式 → 服务端转码成 flac。
@@ -306,17 +305,80 @@ impl MediaSource for NetSource {
     }
 }
 
+/// 转码会话一次性客户端（NAS 自签/私有 CA 证书，https 下跳过 TLS 校验；
+/// 并把主机解析结果钉住，规避系统 DNS 间歇失败）
+fn transcode_client(url: &str) -> reqwest::blocking::Client {
+    let builder = reqwest::blocking::Client::builder()
+        .user_agent(crate::BROWSER_UA)
+        .connect_timeout(Duration::from_secs(10))
+        .danger_accept_invalid_certs(true)
+        .danger_accept_invalid_hostnames(true);
+    let builder = match crate::dns::host_port_of(url) {
+        Some((host, port)) => crate::dns::pin_builder_blocking(builder, &host, port),
+        None => builder,
+    };
+    builder.build().expect("构建 HTTP 客户端失败")
+}
+
+/// 本地缓存文件的 symphonia MediaSource（命中缓存时使用：无网络、seek 即时）
+struct FileSource {
+    file: std::fs::File,
+    len: u64,
+}
+
+impl FileSource {
+    fn open(path: &std::path::Path) -> std::io::Result<FileSource> {
+        let file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        Ok(FileSource { file, len })
+    }
+}
+
+impl Read for FileSource {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl Seek for FileSource {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+impl MediaSource for FileSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
+    }
+}
+
 /// 取流线程：流式拉取写缓冲（不缓存整首，边下边播）。
 /// - 消费者 seek 超出缓冲窗口 → 清空缓冲、以目标为起点发 Range 请求（跳转）
 /// - 网络中断 → 从缓冲末端 Range 续传（最多连续失败 5 次才报错）
 /// - 服务器不支持 Range（200）→ 重下并丢弃前缀
 /// - EOF 后线程保活（睡眠等待），供之后的 seek 跳回已过区域重取
-fn fetch_loop(url: String, token: String, shared: Arc<SourceShared>) {
-    let client = match reqwest::blocking::Client::builder()
+fn fetch_loop(
+    url: String,
+    token: String,
+    shared: Arc<SourceShared>,
+    mut cache: Option<crate::audio_cache::CacheWriter>,
+) {
+    let builder = reqwest::blocking::Client::builder()
+        .user_agent(crate::BROWSER_UA)
         .connect_timeout(Duration::from_secs(10))
         .tcp_keepalive(Duration::from_secs(15))
-        .build()
-    {
+        // NAS 自签/私有 CA 证书（https），跳过证书与主机名校验
+        .danger_accept_invalid_certs(true)
+        .danger_accept_invalid_hostnames(true);
+    // 钉住主机解析结果，规避系统 DNS 间歇失败（外网中继域名尤甚）
+    let builder = match crate::dns::host_port_of(&url) {
+        Some((host, port)) => crate::dns::pin_builder_blocking(builder, &host, port),
+        None => builder,
+    };
+    let client = match builder.build() {
         Ok(c) => c,
         Err(e) => {
             shared.set_err(format!("HTTP 客户端创建失败: {e}"));
@@ -355,7 +417,7 @@ fn fetch_loop(url: String, token: String, shared: Arc<SourceShared>) {
         while resp.is_none() {
             let request = client
                 .get(&url)
-                .header("Cookie", format!("music-token={token}"))
+                .header("Cookie", crate::relay::nas_cookie(&token, &url))
                 .header("Range", format!("bytes={from}-"));
             match request.send() {
                 Ok(r) => resp = Some(r),
@@ -428,6 +490,8 @@ fn fetch_loop(url: String, token: String, shared: Arc<SourceShared>) {
 
         // 服务器不支持 Range（200）：响应体从 0 开始，丢弃到窗口起点
         let mut skip = if is_206 { 0u64 } else { skip_on_200 };
+        // 缓存写入用的「文件绝对偏移」游标：206 从 from 起；200 的响应体从 0 起
+        let mut abs = if is_206 { from } else { 0 };
         let mut body = resp;
         let mut chunk = [0u8; 64 * 1024];
         let mut io_failures = 0u32;
@@ -462,6 +526,10 @@ fn fetch_loop(url: String, token: String, shared: Arc<SourceShared>) {
                 }
             };
             if n == 0 {
+                // 已读到文件尾：把本轮顺序下载的字节提交为缓存
+                if let Some(writer) = cache.as_mut() {
+                    writer.commit();
+                }
                 let mut st = shared.buf.lock().unwrap();
                 st.eof = true;
                 shared.cv.notify_all();
@@ -473,10 +541,17 @@ fn fetch_loop(url: String, token: String, shared: Arc<SourceShared>) {
                 break 'outer; // 线程保活，等后续 seek
             }
             let mut data_to_append: &[u8] = &chunk[..n];
+            let mut cache_off = abs;
+            abs += n as u64;
             if skip > 0 {
                 let s = skip.min(n as u64) as usize;
                 skip -= s as u64;
                 data_to_append = &chunk[s..n];
+                cache_off += s as u64;
+            }
+            // 顺带写缓存：偏移必须严格连续，出现缺口（seek 重取）则放弃本次缓存
+            if let Some(writer) = cache.as_mut() {
+                writer.write_at(cache_off, data_to_append);
             }
             {
                 let mut st = shared.buf.lock().unwrap();
@@ -498,7 +573,7 @@ struct TrackMeta {
 }
 
 enum Cmd {
-    /// resume：seek 前是否处于播放态（rodio 的 clear() 内部会 pause()，需要补 play()）
+    /// resume：seek 前是否处于播放态（rodio 0.23 的 Player::clear() 内部仍会 pause()，需要补 play()）
     Seek {
         position: f64,
         resume: bool,
@@ -551,9 +626,8 @@ struct EngineShared {
 pub struct PlayerHost(pub Mutex<Option<Arc<Player>>>);
 
 pub struct Player {
-    sink: Arc<rodio::Sink>,
-    /// 输出句柄（保持与设备会话；OutputStream 本体在 init 里 leak 保活，因为它 !Send）
-    _handle: rodio::OutputStreamHandle,
+    /// rodio 播放队列（全局唯一；设备混音器会话由 init 里 leak 的 MixerDeviceSink 保活）
+    player: Arc<rodio::Player>,
     shared: Arc<EngineShared>,
     state: Mutex<PlayState>,
     volume: Mutex<f32>,
@@ -592,18 +666,28 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// rodio 0.23 的声道数为 NonZero 包装；音频参数恒非零，兜底取 1 避免 panic
+fn channel_count(n: usize) -> rodio::ChannelCount {
+    rodio::ChannelCount::new(n as u16).unwrap_or(rodio::ChannelCount::MIN)
+}
+
+/// rodio 0.23 的采样率为 NonZero 包装；音频参数恒非零，兜底取 1 避免 panic
+fn sample_rate(n: u32) -> rodio::SampleRate {
+    rodio::SampleRate::new(n).unwrap_or(rodio::SampleRate::MIN)
+}
+
 impl Player {
     pub fn new(
         app: tauri::AppHandle,
-        handle: rodio::OutputStreamHandle,
+        mixer: &rodio::mixer::Mixer,
         volume: f32,
     ) -> Result<Self, String> {
-        let sink = rodio::Sink::try_new(&handle).map_err(|e| format!("创建播放队列失败: {e}"))?;
-        sink.set_volume(volume.clamp(0.0, 1.0));
-        sink.pause(); // 无内容时先暂停
+        // rodio 0.23：Sink 已移除，改用 Player::connect_new 把播放队列挂到设备混音器上
+        let player = rodio::Player::connect_new(mixer);
+        player.set_volume(volume.clamp(0.0, 1.0));
+        player.pause(); // 无内容时先暂停
         Ok(Self {
-            sink: Arc::new(sink),
-            _handle: handle,
+            player: Arc::new(player),
             shared: Arc::new(EngineShared {
                 meta: Mutex::new(TrackMeta::default()),
                 cmd_tx: Mutex::new(None),
@@ -652,15 +736,15 @@ impl Player {
             src.cancel.store(true, Ordering::SeqCst);
             src.cv.notify_all();
         }
-        self.sink.clear();
+        self.player.clear();
         self.shared.clock.lock().unwrap().started_at = None;
         // 退出转码会话（有则发）
         if let Some(guid) = self.shared.transcode_guid.lock().unwrap().take() {
             let (api, token) = self.shared.creds.lock().unwrap().clone();
             std::thread::spawn(move || {
-                let _ = reqwest::blocking::Client::new()
+                let _ = transcode_client(&api)
                     .post(format!("{api}/track/transcode/quit"))
-                    .header("Cookie", format!("music-token={token}"))
+                    .header("Cookie", crate::relay::nas_cookie(&token, &api))
                     .json(&serde_json::json!({ "guid": guid }))
                     .send();
             });
@@ -675,9 +759,9 @@ impl Player {
         token: &str,
         source_shared: Arc<SourceShared>,
     ) -> Result<(), String> {
-        let resp: serde_json::Value = reqwest::blocking::Client::new()
+        let resp: serde_json::Value = transcode_client(api)
             .post(format!("{api}/track/transcode"))
-            .header("Cookie", format!("music-token={token}"))
+            .header("Cookie", crate::relay::nas_cookie(token, api))
             .json(&serde_json::json!({ "guid": guid, "output": transcode_output() }))
             .send()
             .map_err(|e| format!("请求转码失败: {e}"))?
@@ -706,9 +790,9 @@ impl Player {
                     return;
                 }
                 timestamp = now_ms();
-                let result = reqwest::blocking::Client::new()
+                let result = transcode_client(&api_hb)
                     .post(format!("{api_hb}/track/transcode/heartbeat"))
-                    .header("Cookie", format!("music-token={token_hb}"))
+                    .header("Cookie", crate::relay::nas_cookie(&token_hb, &api_hb))
                     .json(&serde_json::json!({ "guid": guid_hb, "timestamp": timestamp }))
                     .send();
                 if let Ok(resp) = result {
@@ -747,19 +831,34 @@ impl Player {
         *self.shared.source.lock().unwrap() = Some(source_shared.clone());
         *self.shared.creds.lock().unwrap() = (api_base_of(&req.server_url), req.token.clone());
 
-        if NEEDS_TRANSCODE.contains(&req.format.to_lowercase().as_str()) {
+        let needs_transcode = NEEDS_TRANSCODE.contains(&req.format.to_lowercase().as_str());
+        if needs_transcode {
             let api = api_base_of(&req.server_url);
             self.start_transcode_session(&req.guid, &api, &req.token, source_shared.clone())?;
         }
 
+        // 播放缓存：命中则直接以本地文件为音源；未命中则边下边播并顺带写入缓存
+        let cache_dir = crate::audio_cache::dir_of(&self.app);
+        let cache_key = crate::audio_cache::cache_key(&req.guid, &req.format, needs_transcode);
+        let cached_file = cache_dir
+            .as_deref()
+            .and_then(|dir| crate::audio_cache::lookup(dir, &cache_key))
+            .filter(|path| std::fs::File::open(path).is_ok());
+        if let Some(path) = cached_file.as_deref() {
+            eprintln!("[player][cache] 命中缓存: {}", path.display());
+        }
+
         self.emit(self.state_payload(PlayState::Loading, None));
 
-        // 取流线程
-        {
+        // 取流线程（仅在未命中缓存时启动；命中时纯本地读取，无需网络）
+        if cached_file.is_none() {
+            let writer = cache_dir
+                .as_deref()
+                .and_then(|dir| crate::audio_cache::CacheWriter::begin(dir, &cache_key));
             let url = stream_url(&req.server_url, &req.guid);
             let token = req.token.clone();
             let sh = source_shared.clone();
-            std::thread::spawn(move || fetch_loop(url, token, sh));
+            std::thread::spawn(move || fetch_loop(url, token, sh, writer));
         }
 
         // 解码线程
@@ -767,12 +866,23 @@ impl Player {
         *self.shared.cmd_tx.lock().unwrap() = Some(cmd_tx);
         let (probe_tx, probe_rx) = std::sync::mpsc::channel::<Result<f64, String>>();
         {
-            let sink = self.sink.clone();
+            let queue = self.player.clone();
             let sh = source_shared.clone();
             let shared = self.shared.clone();
             let app = self.app.clone();
+            let cached_file = cached_file.clone();
             std::thread::spawn(move || {
-                decode_loop(sink, sh, shared, app, req, cmd_rx, probe_tx, generation);
+                decode_loop(
+                    queue,
+                    sh,
+                    shared,
+                    app,
+                    req,
+                    cmd_rx,
+                    probe_tx,
+                    generation,
+                    cached_file,
+                );
             });
         }
 
@@ -783,7 +893,7 @@ impl Player {
                     *self.shared.duration.lock().unwrap() = duration;
                 }
                 self.shared.clock.lock().unwrap().start_at(0.0);
-                self.sink.play();
+                self.player.play();
                 self.emit(self.state_payload(PlayState::Playing, None));
                 Ok(())
             }
@@ -802,7 +912,7 @@ impl Player {
     pub fn play(&self) -> Result<(), String> {
         if *self.state.lock().unwrap() == PlayState::Paused {
             self.shared.clock.lock().unwrap().started_at = Some(Instant::now());
-            self.sink.play();
+            self.player.play();
             self.emit(self.state_payload(PlayState::Playing, None));
         }
         Ok(())
@@ -810,7 +920,7 @@ impl Player {
 
     pub fn pause(&self) -> Result<(), String> {
         if *self.state.lock().unwrap() == PlayState::Playing {
-            self.sink.pause();
+            self.player.pause();
             self.shared.clock.lock().unwrap().freeze();
             self.emit(self.state_payload(PlayState::Paused, None));
         }
@@ -855,7 +965,7 @@ impl Player {
 
     pub fn set_volume(&self, volume: f32) -> Result<(), String> {
         let v = volume.clamp(0.0, 1.0);
-        self.sink.set_volume(v);
+        self.player.set_volume(v);
         *self.volume.lock().unwrap() = v;
         Ok(())
     }
@@ -881,7 +991,7 @@ impl Player {
             return None;
         }
         // 解码完 + 队列放空 → ended
-        if *self.shared.finished.lock().unwrap() && self.sink.empty() {
+        if *self.shared.finished.lock().unwrap() && self.player.empty() {
             self.shared.clock.lock().unwrap().freeze();
             let payload = self.state_payload(PlayState::Ended, None);
             self.emit(payload);
@@ -901,7 +1011,7 @@ impl Player {
 
 #[allow(clippy::too_many_arguments)]
 fn decode_loop(
-    sink: Arc<rodio::Sink>,
+    queue: Arc<rodio::Player>,
     source_shared: Arc<SourceShared>,
     shared: Arc<EngineShared>,
     app: tauri::AppHandle,
@@ -909,6 +1019,8 @@ fn decode_loop(
     cmd_rx: std::sync::mpsc::Receiver<Cmd>,
     probe_tx: std::sync::mpsc::Sender<Result<f64, String>>,
     generation: u64,
+    // 命中缓存时的本地文件（为 None 时从网络窗口缓冲源读取）
+    cached_file: Option<std::path::PathBuf>,
 ) {
     let alive = |generation: u64| shared.generation.load(Ordering::SeqCst) == generation;
     let emit_err = |msg: String| {
@@ -927,26 +1039,38 @@ fn decode_loop(
         );
     };
 
-    let source = NetSource {
-        shared: source_shared.clone(),
-        pos: 0,
-    };
     let mut hint = Hint::new();
     if !req.format.is_empty() {
         hint.with_extension(&req.format);
     }
-    let mss = MediaSourceStream::new(Box::new(source) as Box<dyn MediaSource>, Default::default());
+    // 命中缓存 → 直接读本地文件（不再走网络）；否则读网络窗口缓冲源
+    let media_source: Box<dyn MediaSource> = match cached_file.as_deref() {
+        Some(path) => match FileSource::open(path) {
+            Ok(source) => Box::new(source),
+            Err(e) => {
+                let msg = format!("读取缓存文件失败: {e}");
+                let _ = probe_tx.send(Err(msg.clone()));
+                emit_err(msg);
+                return;
+            }
+        },
+        None => Box::new(NetSource {
+            shared: source_shared.clone(),
+            pos: 0,
+        }),
+    };
+    let mss = MediaSourceStream::new(media_source, Default::default());
 
-    let probed = match symphonia::default::get_probe().format(
+    // symphonia 0.6：Probe::probe 直接返回 format reader（不再返回带 .format 字段的结构体）；
+    // FormatOptions 为 non_exhaustive，只能用 Default 构造（原 enable_gapless 已迁到
+    // AudioDecoderOptions::gapless，其默认值为 true，行为等价）
+    let mut format = match symphonia::default::get_probe().probe(
         &hint,
         mss,
-        &FormatOptions {
-            enable_gapless: true,
-            ..Default::default()
-        },
-        &MetadataOptions::default(),
+        FormatOptions::default(),
+        MetadataOptions::default(),
     ) {
-        Ok(p) => p,
+        Ok(f) => f,
         Err(e) => {
             let msg = format!("解析音频失败: {e}");
             let _ = probe_tx.send(Err(msg.clone()));
@@ -954,13 +1078,17 @@ fn decode_loop(
             return;
         }
     };
-    let mut format = probed.format;
 
-    // 音频文件一般只有一条轨；取第一条有编码参数的轨
+    // 音频文件一般只有一条轨；取第一条有音频编码参数的轨
     let Some(track) = format
         .tracks()
         .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .find(|t| {
+            t.codec_params
+                .as_ref()
+                .and_then(|p| p.audio())
+                .is_some_and(|a| a.codec != CODEC_ID_NULL_AUDIO)
+        })
         .cloned()
     else {
         let msg = "文件中没有音频轨".to_string();
@@ -969,8 +1097,13 @@ fn decode_loop(
         return;
     };
     let track_id = track.id;
+    let audio_params = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .expect("已确认为音频轨");
     let mut decoder = match symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(audio_params, &AudioDecoderOptions::default())
     {
         Ok(d) => d,
         Err(e) => {
@@ -981,13 +1114,14 @@ fn decode_loop(
         }
     };
 
+    // 时长：num_frames × time_base（0.6 里 num_frames/time_base 由 Track 直接提供）
     let duration = track
-        .codec_params
-        .n_frames
-        .zip(track.codec_params.time_base)
-        .map(|(n, tb)| {
-            let t = tb.calc_time(n);
-            t.seconds as f64 + t.frac
+        .num_frames
+        .zip(track.time_base)
+        .and_then(|(n, tb)| {
+            Timestamp::try_from(n)
+                .ok()
+                .map(|ts| tb.calc_time_saturating(ts).as_secs_f64())
         })
         .unwrap_or(0.0);
     let _ = probe_tx.send(Ok(duration));
@@ -1009,19 +1143,20 @@ fn decode_loop(
                         // seek 在网络源上反复触发 Range 重取
                         SeekMode::Coarse,
                         SeekTo::Time {
-                            time: Time::new(t as u64, t.fract()),
+                            // 秒 → symphonia Time（0.6 用 try_from_secs_f64 取代 Time::new）
+                            time: Time::try_from_secs_f64(t).unwrap_or(Time::ZERO),
                             track_id: Some(track_id),
                         },
                     );
                     match seek_res {
                         Ok(_) => {
                             let _ = decoder.reset();
-                            // rodio 0.20 的 clear() 内部会 pause()：播放中 seek 后
+                            // rodio 0.23 的 Player::clear() 内部仍会 pause()：播放中 seek 后
                             // 必须补 play()，否则新样本排队不出声（时间照走）
-                            sink.clear();
+                            queue.clear();
                             samples.clear();
                             if resume {
-                                sink.play();
+                                queue.play();
                             }
                         }
                         Err(e) => emit_err(format!("seek 失败: {e}")),
@@ -1034,8 +1169,10 @@ fn decode_loop(
             return;
         }
 
+        // symphonia 0.6：next_packet 返回 Result<Option<Packet>>，None 即流正常结束
         let packet = match format.next_packet() {
-            Ok(p) => p,
+            Ok(Some(p)) => p,
+            Ok(None) => break, // 正常播完
             Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 break; // 正常播完
             }
@@ -1044,30 +1181,31 @@ fn decode_loop(
                 return;
             }
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
 
         match decoder.decode(&packet) {
             Ok(decoded) => {
-                let spec = *decoded.spec();
-                last_spec = Some(spec);
-                let mut sbuf = SampleBuffer::<f32>::new(decoded.frames() as u64, spec);
-                sbuf.copy_interleaved_ref(decoded);
-                samples.extend_from_slice(sbuf.samples());
+                // symphonia 0.6 返回 GenericAudioBufferRef：直接转成 f32 交错样本追加
+                let spec = decoded.spec().clone();
+                let start = samples.len();
+                samples.resize(start + decoded.samples_interleaved(), 0.0);
+                decoded.copy_to_slice_interleaved(&mut samples[start..]);
+                last_spec = Some(spec.clone());
 
                 // 每 ~200ms 入队一批；积压 >8 批（约 1.6s）时等待，防内存暴涨
-                let target = (spec.rate as usize * spec.channels.count() / 5).max(1);
+                let target = (spec.rate() as usize * spec.channels().count() / 5).max(1);
                 if samples.len() >= target {
                     if source_shared.cancel() || !alive(generation) {
                         return;
                     }
-                    sink.append(rodio::buffer::SamplesBuffer::new(
-                        spec.channels.count() as u16,
-                        spec.rate,
+                    queue.append(rodio::buffer::SamplesBuffer::new(
+                        channel_count(spec.channels().count()),
+                        sample_rate(spec.rate()),
                         std::mem::take(&mut samples),
                     ));
-                    while sink.len() > 8 {
+                    while queue.len() > 8 {
                         if source_shared.cancel() || !alive(generation) {
                             return;
                         }
@@ -1089,9 +1227,9 @@ fn decode_loop(
     // 不足一批的尾巴
     if !samples.is_empty() && alive(generation) {
         if let Some(spec) = last_spec {
-            sink.append(rodio::buffer::SamplesBuffer::new(
-                spec.channels.count() as u16,
-                spec.rate,
+            queue.append(rodio::buffer::SamplesBuffer::new(
+                channel_count(spec.channels().count()),
+                sample_rate(spec.rate()),
                 samples,
             ));
         }
@@ -1155,18 +1293,46 @@ fn with_player<T>(
     }
 }
 
+/* ==================== 音频输出 ==================== */
+
+/// 打开系统默认音频输出设备（与 macOS 行为一致：跟随系统「默认播放设备」设置）。
+/// 仅打印实际打开的设备名，便于排查「进度在走但没声音」时确认落到了哪个设备。
+/// 返回设备混音器供播放队列挂载；`MixerDeviceSink` 本体就地 leak 保活（见下）。
+fn open_output_stream() -> Result<rodio::mixer::Mixer, String> {
+    use rodio::DeviceTrait as _;
+    use rodio::cpal::traits::HostTrait as _;
+
+    // rodio 0.23：OutputStream/OutputStreamHandle 已移除，改为 DeviceSinkBuilder 打开设备，
+    // 再取 MixerDeviceSink::mixer() 作为播放挂载点
+    let sink = rodio::DeviceSinkBuilder::open_default_sink()
+        .map_err(|e| format!("初始化音频输出失败: {e}"))?;
+    let mixer = sink.mixer().clone();
+
+    // cpal 0.18 起 DeviceTrait::name() 被 description().name() 取代
+    let name = rodio::cpal::default_host()
+        .default_output_device()
+        .and_then(|device| device.description().ok())
+        .map(|desc| desc.name().to_string())
+        .unwrap_or_else(|| "未知设备".to_string());
+    eprintln!("[player][audio] 使用系统默认输出设备: {name}");
+
+    // MixerDeviceSink 含 cpal 裸指针（!Send），无法放进 tauri State；
+    // 应用生命周期内常驻输出流，直接 leak 保活（进程退出即回收）
+    std::mem::forget(sink);
+    Ok(mixer)
+}
+
 /// 初始化引擎并启动进度推送 ticker；失败返回 Err（setup 里记录但不中断启动）
 pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
-    // OutputStream 含 cpal 裸指针（!Send），无法放进 tauri State；
-    // 应用生命周期内常驻输出流，直接 leak 保活（进程退出即回收）
-    let (stream, handle) =
-        rodio::OutputStream::try_default().map_err(|e| format!("初始化音频输出失败: {e}"))?;
-    std::mem::forget(stream);
-    let player = Arc::new(Player::new(app.clone(), handle, 0.7)?);
+    let mixer = open_output_stream()?;
+    let player = Arc::new(Player::new(app.clone(), &mixer, 0.7)?);
     *app.state::<PlayerHost>().0.lock().unwrap() = Some(player.clone());
 
     let ticker_app = app.clone();
     std::thread::spawn(move || {
+        // 休眠抑制由本线程托管：Windows 的 SetThreadExecutionState 是线程级状态，
+        // 必须在同一条长生命周期线程上开关
+        let mut keep_awake = false;
         loop {
             std::thread::sleep(Duration::from_millis(400));
             let Some(player) = ticker_app
@@ -1175,6 +1341,11 @@ pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
             else {
                 continue;
             };
+            let playing = *player.state.lock().unwrap() == PlayState::Playing;
+            if playing != keep_awake {
+                crate::power::set_keep_awake(playing);
+                keep_awake = playing;
+            }
             if let Some(progress) = player.progress_tick() {
                 let _ = ticker_app.emit("player-progress", progress);
             }

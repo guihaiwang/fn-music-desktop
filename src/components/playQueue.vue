@@ -262,6 +262,7 @@ function fmtDuration(ms: number): string {
     font-weight: 600;
     color: rgba(255, 255, 255, 0.92);
     user-select: none;
+    -webkit-user-select: none;
 }
 
 .pq-count {
@@ -270,6 +271,7 @@ function fmtDuration(ms: number): string {
     font-weight: 500;
     color: rgba(255, 255, 255, 0.45);
     user-select: none;
+    -webkit-user-select: none;
 }
 
 .pq-head-actions {

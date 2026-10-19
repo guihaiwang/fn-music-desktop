@@ -1,17 +1,4 @@
-use std::sync::OnceLock;
-
 use base64::Engine as _;
-
-/// 全局 HTTP 客户端（复用连接池，15s 超时）
-fn client() -> &'static reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .expect("构建 HTTP 客户端失败")
-    })
-}
 
 /// 图片响应：内容类型 + base64 编码的图片字节
 #[derive(serde::Serialize)]
@@ -35,9 +22,9 @@ pub async fn fetch_nas_image(url: String, token: String) -> Result<NasImage, Str
         return Err("仅支持 http/https 图片地址".into());
     }
 
-    let resp = client()
+    let resp = crate::nas_http::shared_client(&url)
         .get(&url)
-        .header("Cookie", format!("music-token={token}"))
+        .header("Cookie", crate::relay::nas_cookie(&token, &url))
         .send()
         .await
         .map_err(|e| format!("图片请求失败: {e}"))?;

@@ -103,10 +103,13 @@ import HomeMediaScroller from "../../components/homeMediaScroller.vue"
 import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
 import { albumApi, playHistoryApi, playlistApi, trackApi } from "../../api/music"
 import type { Album, Playlist, Track } from "../../api/models"
+import { usePlayerStore } from "../../stores/player"
+import { message } from "../../components/message/message"
 
 const PAGE_SIZE = 12
 
 const router = useRouter()
+const player = usePlayerStore()
 
 const roamPending = ref(false)
 
@@ -123,14 +126,17 @@ function goRecentlyAdded() {
     router.push({ name: "home-library" })
 }
 
-/** 漫游播放：原版 startRoamPlayback（roamStart API），待播放器 store 建立后接入 */
-function onPlayRoam() {
+/** 漫游播放：调用播放器 store 的 startRoam（服务端 roam-start 驱动播放序列） */
+async function onPlayRoam() {
     if (roamPending.value) return
     roamPending.value = true
-    console.info("[home] roam playback pending player store")
-    window.setTimeout(() => {
+    try {
+        await player.startRoam()
+    } catch (e) {
+        message.error(e instanceof Error ? e.message : "漫游播放失败")
+    } finally {
         roamPending.value = false
-    }, 600)
+    }
 }
 
 type EntryKey = "favorites" | "recent" | "recentlyAdded"

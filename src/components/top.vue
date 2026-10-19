@@ -1,79 +1,76 @@
 <template>
     <div class="header" data-tauri-drag-region>
-        <div class="left">
-            <div class="nav">
-                <span class="button" :class="{ 'is-disabled': !canGoBack }" role="button" aria-label="上一页" tabindex="-1"
-                    @click="goBack" v-html="Left"></span>
-                <span class="button" :class="{ 'is-disabled': !canGoForward }" role="button" aria-label="下一页"
-                    tabindex="-1" @click="goForward" v-html="Right"></span>
-                <span class="button" role="button" aria-label="刷新" tabindex="-1" @click="refresh"
-                    v-html="Refresh"></span>
-            </div>
-            <div class="search" :class="{ 'is-open': suggestOpen }">
-                <form class="search-bar" @submit.prevent="submitSearch()">
-                    <span v-html="Search" class="search-icon"></span>
-                    <input ref="inputRef" type="text" v-model="searchText" placeholder="搜索" maxlength="100"
-                        @focus="onFocus" @blur="focused = false" @keydown="onKeydown"
-                        @compositionstart="composing = true" @compositionend="composing = false" />
-                    <button v-if="searchText" type="button" class="search-clear" aria-label="清空" tabindex="-1"
-                        @click.stop="clearSearch">
-                        <span v-html="Close"></span>
-                    </button>
-                </form>
+        <div class="nav">
+            <span class="button" :class="{ 'is-disabled': !canGoBack }" role="button" aria-label="上一页" tabindex="-1"
+                @click="goBack" v-html="Left"></span>
+            <span class="button" :class="{ 'is-disabled': !canGoForward }" role="button" aria-label="下一页" tabindex="-1"
+                @click="goForward" v-html="Right"></span>
+            <span class="button" role="button" aria-label="刷新" tabindex="-1" @click="refresh" v-html="Refresh"></span>
+        </div>
+        <div class="search" :class="{ 'is-open': suggestOpen }">
+            <form class="search-bar" @submit.prevent="submitSearch()">
+                <span v-html="Search" class="search-icon"></span>
+                <input ref="inputRef" type="text" v-model="searchText" placeholder="搜索" maxlength="100" @focus="onFocus"
+                    @blur="focused = false" @keydown="onKeydown" @compositionstart="composing = true"
+                    @compositionend="composing = false" />
+                <button v-if="searchText" type="button" class="search-clear" aria-label="清空" tabindex="-1"
+                    @click.stop="clearSearch">
+                    <span v-html="Close"></span>
+                </button>
+            </form>
 
-                <!-- 搜索建议下拉（对齐原版 Kj 弹层：分组建议 + 毛玻璃） -->
-                <div v-if="suggestOpen" class="suggest-panel" @mousedown.prevent>
-                    <div v-if="suggestLoading" class="suggest-loading">正在搜索“{{ searchText.trim() }}”…</div>
-                    <Scrollbar v-else-if="hasSuggestions" :max-height="400">
-                        <div class="suggest-groups">
-                            <section v-if="suggestions && suggestions.track.items.length" class="suggest-group">
-                                <div class="suggest-group-title">歌曲</div>
-                                <button v-for="t in suggestions.track.items" :key="t.guid" type="button"
-                                    class="suggest-item suggest-item--text" tabindex="-1" @click="goSearch('track')">
-                                    <span class="suggest-item-title">{{ t.title }}</span>
-                                    <span class="suggest-item-sub">{{ fmtArtists(t.artists) }}</span>
-                                </button>
-                            </section>
-                            <section v-if="suggestions && suggestions.artist.items.length" class="suggest-group">
-                                <div class="suggest-group-title">歌手</div>
-                                <button v-for="a in suggestions.artist.items" :key="a.guid" type="button"
-                                    class="suggest-item" tabindex="-1" @click="goSearch('artist')">
-                                    <span class="suggest-avatar" :class="{ 'is-empty': !covers[a.coverId || ''] }">
-                                        <img v-if="covers[a.coverId || '']" :src="covers[a.coverId || '']" alt=""
-                                            draggable="false" />
-                                        <span v-else v-html="UserIcon" class="suggest-cover-fallback"></span>
-                                    </span>
-                                    <span class="suggest-item-title">{{ a.name }}</span>
-                                </button>
-                            </section>
-                            <section v-if="suggestions && suggestions.album.items.length" class="suggest-group">
-                                <div class="suggest-group-title">专辑</div>
-                                <button v-for="al in suggestions.album.items" :key="al.guid" type="button"
-                                    class="suggest-item" tabindex="-1" @click="goSearch('album')">
-                                    <span class="suggest-cover" :class="{ 'is-empty': !covers[al.coverId || ''] }">
-                                        <img v-if="covers[al.coverId || '']" :src="covers[al.coverId || '']" alt=""
-                                            draggable="false" />
-                                        <span v-else v-html="AlbumsIcon" class="suggest-cover-fallback"></span>
-                                    </span>
-                                    <span class="suggest-item-title">{{ al.name }}</span>
-                                </button>
-                            </section>
-                            <section v-if="suggestions && suggestions.playlist.items.length" class="suggest-group">
-                                <div class="suggest-group-title">歌单</div>
-                                <button v-for="p in suggestions.playlist.items" :key="p.guid" type="button"
-                                    class="suggest-item" tabindex="-1" @click="goSearch('playlist')">
-                                    <span class="suggest-cover" :class="{ 'is-empty': !covers[p.coverId || ''] }">
-                                        <img v-if="covers[p.coverId || '']" :src="covers[p.coverId || '']" alt=""
-                                            draggable="false" />
-                                        <span v-else v-html="ListIcon" class="suggest-cover-fallback"></span>
-                                    </span>
-                                    <span class="suggest-item-title">{{ p.name }}</span>
-                                </button>
-                            </section>
-                        </div>
-                    </Scrollbar>
-                    <div v-else class="suggest-loading">暂无匹配结果</div>
-                </div>
+            <!-- 搜索建议下拉（对齐原版 Kj 弹层：分组建议 + 毛玻璃） -->
+            <div v-if="suggestOpen" class="suggest-panel" @mousedown.prevent>
+                <div v-if="suggestLoading" class="suggest-loading">正在搜索“{{ searchText.trim() }}”…</div>
+                <Scrollbar v-else-if="hasSuggestions" :max-height="400">
+                    <div class="suggest-groups">
+                        <section v-if="suggestions && suggestions.track.items.length" class="suggest-group">
+                            <div class="suggest-group-title">歌曲</div>
+                            <button v-for="t in suggestions.track.items" :key="t.guid" type="button"
+                                class="suggest-item suggest-item--text" tabindex="-1" @click="goSearch('track')">
+                                <span class="suggest-item-title">{{ t.title }}</span>
+                                <span class="suggest-item-sub">{{ fmtArtists(t.artists) }}</span>
+                            </button>
+                        </section>
+                        <section v-if="suggestions && suggestions.artist.items.length" class="suggest-group">
+                            <div class="suggest-group-title">歌手</div>
+                            <button v-for="a in suggestions.artist.items" :key="a.guid" type="button"
+                                class="suggest-item" tabindex="-1" @click="goSearch('artist')">
+                                <span class="suggest-avatar" :class="{ 'is-empty': !covers[a.coverId || ''] }">
+                                    <img v-if="covers[a.coverId || '']" :src="covers[a.coverId || '']" alt=""
+                                        draggable="false" />
+                                    <span v-else v-html="UserIcon" class="suggest-cover-fallback"></span>
+                                </span>
+                                <span class="suggest-item-title">{{ a.name }}</span>
+                            </button>
+                        </section>
+                        <section v-if="suggestions && suggestions.album.items.length" class="suggest-group">
+                            <div class="suggest-group-title">专辑</div>
+                            <button v-for="al in suggestions.album.items" :key="al.guid" type="button"
+                                class="suggest-item" tabindex="-1" @click="goSearch('album')">
+                                <span class="suggest-cover" :class="{ 'is-empty': !covers[al.coverId || ''] }">
+                                    <img v-if="covers[al.coverId || '']" :src="covers[al.coverId || '']" alt=""
+                                        draggable="false" />
+                                    <span v-else v-html="AlbumsIcon" class="suggest-cover-fallback"></span>
+                                </span>
+                                <span class="suggest-item-title">{{ al.name }}</span>
+                            </button>
+                        </section>
+                        <section v-if="suggestions && suggestions.playlist.items.length" class="suggest-group">
+                            <div class="suggest-group-title">歌单</div>
+                            <button v-for="p in suggestions.playlist.items" :key="p.guid" type="button"
+                                class="suggest-item" tabindex="-1" @click="goSearch('playlist')">
+                                <span class="suggest-cover" :class="{ 'is-empty': !covers[p.coverId || ''] }">
+                                    <img v-if="covers[p.coverId || '']" :src="covers[p.coverId || '']" alt=""
+                                        draggable="false" />
+                                    <span v-else v-html="ListIcon" class="suggest-cover-fallback"></span>
+                                </span>
+                                <span class="suggest-item-title">{{ p.name }}</span>
+                            </button>
+                        </section>
+                    </div>
+                </Scrollbar>
+                <div v-else class="suggest-loading">暂无匹配结果</div>
             </div>
         </div>
     </div>
@@ -291,21 +288,15 @@ onBeforeUnmount(() => {
     height: 100%;
     padding-right: 120px;
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
     font-size: 16px;
-}
-
-.left {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 50px;
 }
 
 .nav {
     display: flex;
     font-size: 20px;
+    margin: 0 50px 0 20px;
 }
 
 .button {
@@ -339,7 +330,7 @@ onBeforeUnmount(() => {
 /* 原版 D：h-11 w-[285px] rounded-[44px] px-4 gap-2，玻璃底 hover 叠白 6% */
 .search-bar {
     display: flex;
-    height: 30px;
+    height: 38px;
     width: 285px;
     align-items: center;
     gap: 8px;

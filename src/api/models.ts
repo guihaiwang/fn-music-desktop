@@ -376,23 +376,31 @@ export interface TrackMetadataUpdateRequest {
 
 /* ==================== 随机漫游播放 ==================== */
 
-export interface RoamItem {
-  track: Track
+/** 漫游条目：服务端分配的漫游标识 + 完整曲目 */
+export interface RoamTrack {
   roamId: string
+  track: Track
 }
 
 /** GET /track/roam-start 响应（previous 恒为 null） */
 export interface RoamStartResponse {
-  current: RoamItem
-  next: RoamItem | null
+  current: RoamTrack
+  next: RoamTrack | null
   previous: null
 }
 
 /** GET /track/roam-next / roam-previous 响应 */
 export interface RoamResponse {
-  current: RoamItem
-  next: RoamItem | null
-  previous: RoamItem | null
+  current: RoamTrack
+  next: RoamTrack | null
+  previous: RoamTrack | null
+}
+
+/** 漫游播放状态（roamApi 归一化后的结果：previous/next 缺省表示无该项） */
+export interface RoamState {
+  current: RoamTrack
+  previous?: RoamTrack
+  next?: RoamTrack
 }
 
 /* ==================== 转码 ==================== */

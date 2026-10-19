@@ -29,7 +29,7 @@ const containerClass = computed(() => {
   <div class="container" :class="containerClass">
     <Aside />
     <div class="main">
-      <div class="top" :class="{ 'hidden': route.name == 'home-settings' }">
+      <div class="top">
         <Top @refresh="refreshKey++" />
       </div>
       <div class="main-content" :key="refreshKey">
@@ -191,34 +191,25 @@ const containerClass = computed(() => {
     flex-direction: column;
     justify-content: space-between;
     align-items: stretch;
-    padding: 20px 15px 15px;
 
     .top {
-      height: 45px;
+      flex: 0 0 56px;
       color: #fff;
       background-color: rgba(0, 0, 0, 0.01);
       border-bottom: 1px solid #ffffff1f;
-
-      &.hidden {
-        position: absolute;
-        top: -200%;
-      }
     }
 
     .main-content {
       flex: 1 1 auto;
-      /* flex 列子项默认 min-height:auto 会被内容撑开，导致内部 Scrollbar(height:100%)
-         拿不到受限高度而无法滚动；必须允许收缩到 0 */
       min-height: 0;
     }
 
     .play {
       border-top: 1px solid #ffffff1f;
-      height: 70px;
+      flex: 0 0 90px;
 
       &.hidden {
-        position: absolute;
-        bottom: -200%;
+        display: none;
       }
     }
   }

@@ -39,9 +39,13 @@
                 <input class="volume-bar" type="range" min="0" max="1" step="0.01" :value="player.volume"
                     aria-label="音量" @input="onVolumeInput" />
             </span>
-            <button type="button" class="ctrl-btn" aria-label="播放列表" title="播放列表" tabindex="-1"
+            <button v-if="!player.roamMode" type="button" class="ctrl-btn" aria-label="播放列表" title="播放列表" tabindex="-1"
                 data-playlist-toggle @click="queueOpen = !queueOpen">
                 <span class="icon-slot" v-html="List1Icon"></span>
+            </button>
+            <!-- 漫游模式：图标替换为漫游标识，点击不打开播放列表 -->
+            <button v-else type="button" class="ctrl-btn" aria-label="漫游播放中" title="漫游播放中" tabindex="-1">
+                <span class="icon-slot" v-html="RoamIcon"></span>
             </button>
         </div>
 
@@ -65,6 +69,7 @@ import PrevIcon from '../assets/iconfont/prev.svg?raw'
 import NextIcon from '../assets/iconfont/next.svg?raw'
 import SoundIcon from '../assets/iconfont/sound.svg?raw'
 import List1Icon from '../assets/iconfont/list1.svg?raw'
+import RoamIcon from '../assets/iconfont/roam.svg?raw'
 import DefaultSongIcon from '../assets/iconfont/defaultSong.svg?raw'
 
 /** 暂停图标（iconfont 无 pause，内联双竖条） */
