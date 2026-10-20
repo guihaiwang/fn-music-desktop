@@ -18,8 +18,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Scrollbar from './Scrollbar.vue'
 import DropdownMenu from './DropdownMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
-import { fetchCoverUrl, getCachedPlaylists, COVER_SIZE } from '../api/music'
-import type { EntityRef, Playlist, Track } from '../api/models'
+import { fetchCoverUrl, getCachedPlaylists, playlistList, COVER_SIZE } from '../api/music'
+import type { EntityRef, Track } from '../api/models'
 import { buildTrackMenuItems } from '../utils/trackMenu'
 import { usePlayerStore } from '../stores/player'
 import { PauseIcon } from '../utils/playerUi'
@@ -86,11 +86,16 @@ const allSelected = computed(
     () => props.tracks.length > 0 && props.tracks.every((t) => props.selectedIds.has(t.guid)),
 )
 
-/* ==================== 播放状态（对齐首页曲目行：当前行等化条 + 序号位暂停/继续） ==================== */
+/* ==================== 播放状态（与首页曲目行同一套逻辑：当前行等化条 + 序号位暂停/继续） ==================== */
 
 const player = usePlayerStore()
 
-/** 是否正在播放该行（当前播放曲目，暂停时仍视为当前曲目） */
+/** 是否「正在播放」该行：guid 匹配且播放器处于播放态（暂停后本行恢复默认行样式） */
+function isPlaying(track: Track): boolean {
+    return track.guid === player.current?.guid && player.playing
+}
+
+/** 是否为当前曲目（含暂停态）：决定序号位点击是「暂停/继续」还是「播放」 */
 function isCurrent(track: Track): boolean {
     return track.guid === player.current?.guid
 }
@@ -203,18 +208,17 @@ function onBodyContextMenu(e: MouseEvent) {
 
 /* ==================== 行尾「更多」菜单（全表单例） ==================== */
 
-const playlists = ref<Playlist[]>([])
-
+/** 「添加到歌单」子菜单数据：直接读全局单一数据源（新建/删除歌单后自动更新） */
 async function loadPlaylists() {
     try {
-        playlists.value = await getCachedPlaylists()
+        await getCachedPlaylists()
     } catch (e) {
         console.error('[track-table] load playlists failed:', e)
     }
 }
 
 function menuItemsFor(track: Track): DropdownItem[] {
-    return buildTrackMenuItems(track, playlists.value)
+    return buildTrackMenuItems(track, playlistList.value)
 }
 
 const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
@@ -351,6 +355,7 @@ function fmtFormat(t: Track): string {
                         'is-select-mode': selectionMode,
                         'has-fav-col': !selectionMode && showFavoriteColumn,
                         'is-selected': selectionMode && selectedIds.has(item.track.guid),
+                        'is-playing': isPlaying(item.track),
                     }">
                         <span class="col-index">
                             <template v-if="selectionMode">
@@ -365,13 +370,12 @@ function fmtFormat(t: Track): string {
                                     </svg>
                                 </button>
                             </template>
-                            <template v-else-if="isCurrent(item.track)">
-                                <!-- 当前播放行：序号位常显暂停/继续钮（对齐首页曲目行） -->
+                            <template v-else-if="isPlaying(item.track)">
+                                <!-- 播放中行：序号位常显暂停/继续钮（保持 hover 观感；暂停后回到编号态） -->
                                 <button type="button"
-                                    class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md is-current"
-                                    :aria-label="player.playing ? '暂停' : '继续播放'" tabindex="-1"
-                                    @click.stop="onIndexPlay(item.track)">
-                                    <span v-html="player.playing ? PauseIcon : Play"></span>
+                                    class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md is-playing"
+                                    aria-label="暂停" tabindex="-1" @click.stop="onIndexPlay(item.track)">
+                                    <span v-html="PauseIcon"></span>
                                 </button>
                             </template>
                             <template v-else>
@@ -387,9 +391,8 @@ function fmtFormat(t: Track): string {
                                 <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt=""
                                     draggable="false" />
                                 <span v-else class="song-cover-fallback" v-html="DefaultSongIcon"></span>
-                                <!-- 当前播放行封面叠加等化条（播放时跳动、暂停时静止；hover 让位给播放钮） -->
-                                <span v-if="isCurrent(item.track)" class="song-cover-playing"
-                                    :class="{ 'is-paused': !player.playing }" aria-hidden="true">
+                                <!-- 播放中行封面叠加等化条（动画；暂停后本行恢复默认样式，不显示） -->
+                                <span v-if="isPlaying(item.track)" class="song-cover-playing" aria-hidden="true">
                                     <span></span><span></span><span></span>
                                 </span>
                             </span>
@@ -516,6 +519,11 @@ function fmtFormat(t: Track): string {
     background: rgba(255, 255, 255, 0.06);
 }
 
+/* 播放中：保持高亮（等价 hover 底色），暂停后自动回到默认行样式 */
+.track-row.is-playing {
+    background: rgba(255, 255, 255, 0.06);
+}
+
 .track-row--skeleton {
     cursor: default;
 }
@@ -535,12 +543,12 @@ function fmtFormat(t: Track): string {
     visibility: hidden;
 }
 
-/* 当前播放行：序号位播放钮常显（暂停/继续），不随 hover 淡入淡出 */
-.index-play.is-current {
+/* 播放中行：序号位播放钮常显（暂停/继续），不随 hover 淡入淡出 */
+.index-play.is-playing {
     opacity: 1;
 }
 
-/* ==================== 当前播放行：封面等化条（对齐首页曲目行） ==================== */
+/* ==================== 当前播放行：封面等化条（与首页曲目行同一套观感） ==================== */
 .song-cover-playing {
     position: absolute;
     inset: 0;
@@ -568,14 +576,6 @@ function fmtFormat(t: Track): string {
 
 .song-cover-playing span:nth-child(3) {
     animation-delay: 0.3s;
-}
-
-.song-cover-playing.is-paused span {
-    animation-play-state: paused;
-}
-
-.track-row:hover .song-cover-playing {
-    opacity: 0;
 }
 
 @keyframes track-table-eq {
@@ -680,7 +680,9 @@ function fmtFormat(t: Track): string {
     transition: opacity 0.15s;
 }
 
+/* hover 行、播放中行（保持 hover 观感），或菜单打开时保持可见 */
 .track-row:hover .track-actions,
+.track-row.is-playing .track-actions,
 .track-actions:focus-within {
     opacity: 1;
     pointer-events: auto;

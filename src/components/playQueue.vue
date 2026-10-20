@@ -2,8 +2,8 @@
     <aside ref="rootEl" class="play-queue" :class="{ 'is-open': open }" aria-label="播放列表">
         <!-- 头部：标题 + 数量 ｜ 清空 / 关闭（padding-top 躲开 App.vue 的 40px 拖拽层） -->
         <div class="pq-head">
-            <span class="pq-title">播放列表<sup v-if="player.queue.length"
-                    class="pq-count">{{ player.queue.length }}</sup></span>
+            <span class="pq-title">播放列表<sub v-if="player.queue.length"
+                    class="pq-count">{{ player.queue.length }}</sub></span>
             <span class="pq-head-actions">
                 <button type="button" class="pq-icon-btn" title="清空播放列表" aria-label="清空播放列表" tabindex="-1"
                     :disabled="!player.queue.length" @click="player.clearQueue()">
@@ -22,7 +22,7 @@
             <div class="pq-list" :style="{ height: `${totalHeight}px` }">
                 <div v-for="item in windowItems" :key="`${item.track.guid}-${item.index}`" class="pq-row-slot"
                     :style="{ transform: `translateY(${item.top}px)` }">
-                    <div class="pq-row" :class="{ 'is-current': item.index === player.index }" :data-index="item.index"
+                    <div class="pq-row" :class="{ 'is-playing': isPlaying(item.index) }" :data-index="item.index"
                         @click="player.playAt(item.index)"
                         @contextmenu.prevent="openRowMenu($event, item.track, item.index)">
                         <span class="pq-cover">
@@ -65,13 +65,13 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlayerStore } from '../stores/player'
-import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists } from '../api/music'
+import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists, playlistList } from '../api/music'
 import Scrollbar from './Scrollbar.vue'
 import DropdownMenu from './DropdownMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
-import type { Playlist, Track } from '../api/models'
+import type { Track } from '../api/models'
 import { toggleTrackFavorite, addTrackToPlaylist, buildPlaylistChildren } from '../utils/trackMenu'
-import { message } from './message/message'
+import { openPlaylistDialog } from '../utils/playlistDialog'
 
 import PlayIcon from '../assets/iconfont/play.svg?raw'
 import CloseIcon from '../assets/iconfont/close.svg?raw'
@@ -85,6 +85,11 @@ const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const player = usePlayerStore()
+
+/** 是否「正在播放」该行：当前队列位置且播放器处于播放态（与曲目列表同一套判断） */
+function isPlaying(index: number): boolean {
+    return index === player.index && player.playing
+}
 
 /* ==================== 点击抽屉外部关闭 ====================
    pointerdown 捕获阶段监听；开抽屉的那次点击通过 data-playlist-toggle 豁免
@@ -229,7 +234,6 @@ watch(() => player.queue.map((t) => t.guid).join(','), loadCovers, { immediate: 
 const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
 const menuTrack = ref<Track | null>(null)
 const menuIndex = ref(-1)
-const playlists = ref<Playlist[]>([])
 
 const rowMenuItems = computed<DropdownItem[]>(() => {
     const t = menuTrack.value
@@ -245,7 +249,8 @@ const rowMenuItems = computed<DropdownItem[]>(() => {
             key: 'addToPlaylist',
             label: '添加到歌单',
             icon: PageIcon,
-            children: buildPlaylistChildren(playlists.value),
+            // 「添加到歌单」子菜单：歌单列表读全局单一数据源（新建/删除后自动更新）
+            children: buildPlaylistChildren(playlistList.value),
         },
         { key: 'remove', label: '从播放列表移除', icon: DeleteIcon, divider: true },
     ]
@@ -257,13 +262,8 @@ function openRowMenu(e: MouseEvent, track: Track, index: number): void {
     const y = e.clientY
     menuTrack.value = track
     menuIndex.value = index
-    void getCachedPlaylists()
-        .then((list) => {
-            playlists.value = list
-        })
-        .catch(() => {
-            playlists.value = []
-        })
+    // 命中缓存时歌单列表已就绪（响应式），未命中则异步补齐
+    void getCachedPlaylists().catch(() => { /* 失败不阻塞菜单弹出 */ })
     void nextTick(() => rowMenuRef.value?.openAt(x, y, 'right'))
 }
 
@@ -284,7 +284,8 @@ async function onRowMenuSelect(item: DropdownItem): Promise<void> {
         return
     }
     if (item.key === 'createPlaylist') {
-        message.info('请先在左侧歌单列表新建歌单')
+        // 与侧边栏「+」共用同一套新建歌单弹窗入口（新建后歌单数据源自动刷新）
+        openPlaylistDialog()
         return
     }
     if (item.key === 'remove') {
@@ -364,7 +365,7 @@ function fmtDuration(ms: number): string {
 }
 
 .pq-count {
-    margin-left: 3px;
+    margin-left: 6px;
     font-size: 11px;
     font-weight: 500;
     color: rgba(255, 255, 255, 0.45);
@@ -457,7 +458,8 @@ function fmtDuration(ms: number): string {
     background: rgba(255, 255, 255, 0.06);
 }
 
-.pq-row.is-current {
+/* 播放中：保持高亮（等价 hover 之上的高亮底），暂停后恢复默认行样式 */
+.pq-row.is-playing {
     background: rgba(255, 255, 255, 0.1);
 }
 
@@ -508,7 +510,7 @@ function fmtDuration(ms: number): string {
     height: 14px;
 }
 
-.pq-row.is-current .pq-cover-play,
+.pq-row.is-playing .pq-cover-play,
 .pq-row:hover .pq-cover-play {
     opacity: 1;
 }
@@ -530,7 +532,7 @@ function fmtDuration(ms: number): string {
     color: rgba(255, 255, 255, 0.92);
 }
 
-.pq-row.is-current .pq-name {
+.pq-row.is-playing .pq-name {
     color: var(--ds-accent-red);
 }
 

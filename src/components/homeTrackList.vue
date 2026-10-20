@@ -5,22 +5,24 @@
  *   ResizeObserver 驱动；行数 = ceil(itemCount/cols)，grid 列优先填充
  *   → 窄 1 列、中 2 列、宽 3 列，宽屏最多 3 列）
  * - 行：封面 40px（无封面用 defaultSong.svg 音符占位）+ 标题/歌手 + 时长
- * - hover：封面中央浮现播放钮（遮罩 + 白色三角，原版观感）；正在播放行改为暂停图标，
- *   点击暂停/继续（player.toggle()）
- * - 正在播放行封面叠加等化条标识（播放时跳动、暂停时静止）
+ * - hover：封面中央浮现播放钮（遮罩 + 白色三角，原版观感）
+ * - 播放中（guid 匹配且 player.playing）：该行保持高亮 + 封面等化条动画，行尾操作区常显
+ *   且带常显的暂停/继续钮（保持 hover 观感）；暂停后该行恢复默认样式，hover 才显示播放钮
+ *   （当前曲目 hover 显示的是「继续播放」，点击续播而不从头重播）
  * - 行尾操作区 = 收藏心形（真切换，乐观更新 + toast）+ 红圆「更多」DropdownMenu
  *   （菜单配置复用 utils/trackMenu 公共能力：播放/下一首播放/加入播放列表/收藏/
  *    添加到歌单（子菜单）/查看专辑/查看歌手（多歌手子菜单）/歌曲信息）
- * - 播放动作由父级接入播放器 store；收藏 / 加入歌单由公共能力处理，其余动作上抛父级
+ * - 播放动作由父级接入播放器 store；收藏 / 下一首播放 / 加入播放列表 / 添加到歌单 /
+ *   新建歌单 / 查看专辑 由公共能力内部处理，其余动作（artist:<guid> / info）上抛父级
  */
 import { computed, nextTick, ref, watch } from "vue"
-import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists } from "../api/music"
+import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists, playlistList } from "../api/music"
 import { usePlayerStore } from "../stores/player"
 import { PauseIcon } from "../utils/playerUi"
 import DropdownMenu from "./DropdownMenu.vue"
 import type { DropdownItem } from "./DropdownMenu.vue"
 import { buildTrackMenuItems, handleTrackMenuAction, toggleTrackFavorite } from "../utils/trackMenu"
-import type { Playlist, Track } from "../api/models"
+import type { Track } from "../api/models"
 
 import PlayIcon from "../assets/iconfont/play.svg?raw"
 import FavoriteIcon from "../assets/iconfont/favorite.svg?raw"
@@ -42,16 +44,21 @@ const emit = defineEmits<{
 
 const player = usePlayerStore()
 
-/** 是否正在播放该行（当前播放曲目，pause 时仍视为当前曲目） */
+/** 是否「正在播放」该行：guid 匹配且播放器处于播放态（暂停后本行恢复默认样式） */
+function isPlaying(t: Track): boolean {
+  return t.guid === player.current?.guid && player.playing
+}
+
+/** 是否为当前曲目（含暂停态）：决定封面钮点击是「暂停/继续」还是「播放」 */
 function isCurrent(t: Track): boolean {
   return t.guid === player.current?.guid
 }
 
 /**
- * 封面播放钮点击：正在播放行 → 暂停/继续（player.toggle()，不从头重播）；
- * 其他行 → 交给父级播放该曲目。
+ * 播放中行常显的暂停/继续钮，以及封面钮的点击：
+ * 当前曲目 → 暂停/继续（player.toggle()，不从头重播）；其他行 → 交给父级播放该曲目。
  */
-function onCoverPlay(t: Track) {
+function onTogglePlay(t: Track) {
   if (isCurrent(t)) {
     void player.toggle()
     return
@@ -96,13 +103,10 @@ function onToggleFavorite(track: Track) {
 
 /* ==================== 行尾「更多」菜单（公共配置：含添加到歌单 / 查看歌手子菜单） ==================== */
 
-/** 歌单列表（「添加到歌单」子菜单数据；打开菜单时按需刷新，走模块级缓存） */
-const playlists = ref<Playlist[]>([])
-
-/** 拉取歌单列表（失败不阻塞菜单弹出） */
+/** 「添加到歌单」子菜单数据：直接读全局单一数据源（新建/删除歌单后自动更新） */
 async function loadPlaylists() {
   try {
-    playlists.value = await getCachedPlaylists()
+    await getCachedPlaylists()
   } catch (e) {
     console.error("[home-track-list] load playlists failed:", e)
   }
@@ -128,7 +132,7 @@ function onPlay(track: Track) {
 const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
 const rowMenuTrack = ref<Track | null>(null)
 const rowMenuItems = computed<DropdownItem[]>(() =>
-  rowMenuTrack.value ? buildTrackMenuItems(rowMenuTrack.value, playlists.value) : [],
+  rowMenuTrack.value ? buildTrackMenuItems(rowMenuTrack.value, playlistList.value) : [],
 )
 
 async function openRowMenu(e: MouseEvent, t: Track) {
@@ -150,23 +154,22 @@ function onRowMenuSelect(item: DropdownItem) {
 
 <template>
   <div ref="listRef" class="track-list">
-    <div v-for="t in tracks" :key="t.guid" class="track-row ds-play-host" @click="onPlay(t)">
+    <div v-for="t in tracks" :key="t.guid" class="track-row ds-play-host" :class="{ 'is-playing': isPlaying(t) }"
+      @click="onPlay(t)">
       <span class="track-cover-wrap">
         <img v-if="coverOf(t)" :src="coverOf(t)" alt="" class="track-cover" loading="lazy" decoding="async"
           draggable="false" />
         <span v-else class="track-cover track-cover--empty" aria-hidden="true">
           <span v-html="DefaultSongIcon" class="track-cover-fallback"></span>
         </span>
-        <!-- 正在播放：封面等化条标识（播放时跳动、暂停时静止；hover 时让位给暂停/播放钮） -->
-        <span v-if="isCurrent(t)" class="track-cover-playing" :class="{ 'is-paused': !player.playing }"
-          aria-hidden="true">
+        <!-- 播放中：封面等化条动画（暂停后本行恢复默认样式，不再显示） -->
+        <span v-if="isPlaying(t)" class="track-cover-playing" aria-hidden="true">
           <span></span><span></span><span></span>
         </span>
-        <!-- hover 封面浮现播放钮（遮罩 + 白色三角；正在播放行换暂停图标，点击暂停/继续） -->
-        <button type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md"
-          :aria-label="isCurrent(t) ? (player.playing ? '暂停' : '继续播放') : '播放'" tabindex="-1"
-          @click.stop="onCoverPlay(t)">
-          <span v-html="isCurrent(t) ? PauseIcon : PlayIcon"></span>
+        <!-- 非播放中：hover 封面浮现播放钮（当前曲目暂停后 hover 即「继续播放」） -->
+        <button v-else type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md"
+          :aria-label="isCurrent(t) ? '继续播放' : '播放'" tabindex="-1" @click.stop="onTogglePlay(t)">
+          <span v-html="PlayIcon"></span>
         </button>
       </span>
       <span class="track-meta">
@@ -174,8 +177,13 @@ function onRowMenuSelect(item: DropdownItem) {
         <span class="track-artists">{{ fmtArtists(t) }}</span>
       </span>
 
-      <!-- hover 行尾操作区（原版 actionNode：收藏 + 更多） -->
+      <!-- hover 行尾操作区（原版 actionNode：收藏 + 更多）；播放中该区常显（保持 hover 观感） -->
       <span class="track-actions" @click.stop>
+        <!-- 播放中：暂停/继续钮常显（与 trackTable 序号位暂停钮同语义） -->
+        <button v-if="isPlaying(t)" type="button" class="track-action-toggle" aria-label="暂停" tabindex="-1"
+          @click.stop="onTogglePlay(t)">
+          <span v-html="PauseIcon"></span>
+        </button>
         <button type="button" class="track-action-fav" :class="{ 'is-fav': t.isFavorite }"
           :aria-label="t.isFavorite ? '取消收藏' : '收藏'" tabindex="-1" @click.stop="onToggleFavorite(t)">
           <span v-html="t.isFavorite ? FavoriteIcon : UnfavoriteIcon"></span>
@@ -224,6 +232,11 @@ function onRowMenuSelect(item: DropdownItem) {
   background: rgba(255, 255, 255, 0.06);
 }
 
+/* 播放中：保持高亮（等价 hover 底色），暂停后自动回到默认行样式 */
+.track-row.is-playing {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 /* ==================== 封面 + hover 播放钮 ==================== */
 
 .track-cover-wrap {
@@ -267,8 +280,8 @@ function onRowMenuSelect(item: DropdownItem) {
 }
 
 /* ==================== 正在播放标识（封面等化条） ====================
-   当前播放行在封面上叠加三根跳动条；暂停时动画静止（标识保留，用于指示当前曲目），
-   hover 整行时淡出让位给暂停/播放钮。 */
+   播放中行在封面上叠加三根跳动条；暂停后本行回到默认样式（不显示标识），
+   暂停/继续操作由行尾常显的暂停钮提供，故此处不再让位淡出。 */
 .track-cover-playing {
   position: absolute;
   inset: 0;
@@ -296,14 +309,6 @@ function onRowMenuSelect(item: DropdownItem) {
 
 .track-cover-playing span:nth-child(3) {
   animation-delay: 0.3s;
-}
-
-.track-cover-playing.is-paused span {
-  animation-play-state: paused;
-}
-
-.track-row:hover .track-cover-playing {
-  opacity: 0;
 }
 
 @keyframes track-cover-eq {
@@ -364,13 +369,15 @@ function onRowMenuSelect(item: DropdownItem) {
   transition: opacity 0.15s;
 }
 
-/* hover 行，或菜单打开（触发器获焦）时保持可见 */
+/* hover 行、播放中行（保持 hover 观感），或菜单打开（触发器获焦）时保持可见 */
 .track-row:hover .track-actions,
+.track-row.is-playing .track-actions,
 .track-actions:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
 
+.track-action-toggle,
 .track-action-fav,
 .track-action-more {
   display: inline-flex;
@@ -385,11 +392,25 @@ function onRowMenuSelect(item: DropdownItem) {
   transition: color 0.15s, background-color 0.15s, transform 0.12s;
 }
 
+/* 播放中行的暂停/继续钮：白色图标（与收藏钮、更多钮同尺寸） */
+.track-action-toggle {
+  color: #fff;
+}
+
+.track-action-toggle:hover {
+  background: #ffffff1f;
+}
+
+.track-action-toggle:active {
+  transform: scale(0.92);
+}
+
 /* 收藏钮：未收藏 = 跟随当前位置字体色；已收藏 = 主题色（见 .is-fav） */
 .track-action-fav {
   color: inherit;
 }
 
+.track-action-toggle :deep(svg),
 .track-action-fav :deep(svg) {
   width: 16px;
   height: 16px;

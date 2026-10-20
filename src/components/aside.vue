@@ -76,8 +76,8 @@
         <DropdownMenu ref="plMenuRef" class="pl-menu-singleton" :items="contextItems" @select="onContextSelect">
             <span></span>
         </DropdownMenu>
-        <AddPlaylist :open="showAddPlaylist" :edit-playlist="editingPlaylist" @close="onAddClose"
-            @created="onPlaylistCreated" @saved="onPlaylistSaved" />
+        <AddPlaylist :open="playlistDialog.open" :edit-playlist="playlistDialog.edit" @close="closePlaylistDialog"
+            @created="notifyPlaylistCreated" @saved="notifyPlaylistSaved" />
         <ConfirmDialog :open="showDeleteConfirm" title="删除歌单" :description="deleteDescription" confirm-text="删除"
             :loading="deleting" @cancel="showDeleteConfirm = false" @confirm="onDeleteConfirm" />
     </div>
@@ -95,8 +95,9 @@ import LibraryIcon from '../assets/iconfont/library.svg?raw'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { logout } from '../api/auth'
-import { fetchCoverUrl, getCachedPlaylists, playlistApi } from '../api/music'
+import { fetchCoverUrl, getCachedPlaylists, invalidatePlaylistCache, playlistApi, playlistList } from '../api/music'
 import type { Playlist } from '../api/models'
+import { closePlaylistDialog, notifyPlaylistCreated, notifyPlaylistSaved, openPlaylistDialog, playlistDialog } from '../utils/playlistDialog'
 import { message } from './message/message'
 import DropdownMenu, { type DropdownItem } from './DropdownMenu.vue'
 import AddPlaylist from './addPlaylist.vue'
@@ -120,17 +121,16 @@ const userItems: DropdownItem[] = [
 ]
 
 /* ==================== 歌单列表 ==================== */
-const playlists = ref<Playlist[]>([])
+/** 全局单一数据源（响应式 ref）：侧边栏 / 菜单子菜单 / 歌单页读同一份，任一处刷新后自动同步 */
+const playlists = playlistList
 const playlistsLoading = ref(false)
 
+/** 拉取歌单列表（走全局数据源：已加载则不重复请求，失效后下次调用会重新请求） */
 async function loadPlaylists() {
     if (playlistsLoading.value) return
     playlistsLoading.value = true
     try {
-        // 走全局歌单缓存：登录后此处首次拉取写入缓存（供菜单「添加到歌单」子菜单等共享），
-        // 已有数据时强制刷新以反映新建/删除
-        const list = await getCachedPlaylists(playlists.value.length > 0)
-        playlists.value = list
+        await getCachedPlaylists()
     } catch (e) {
         message.error(e instanceof Error ? e.message : '加载歌单列表失败')
     } finally {
@@ -209,8 +209,7 @@ function onContextSelect(item: DropdownItem) {
             void purgeInvalidTracks(pl)
             break
         case 'edit':
-            editingPlaylist.value = pl
-            showAddPlaylist.value = true
+            openPlaylistDialog({ edit: pl })
             break
         case 'delete':
             deleteTarget.value = pl
@@ -219,12 +218,14 @@ function onContextSelect(item: DropdownItem) {
     }
 }
 
-/** 清除失效歌曲：先取数量再清除（原版文案带数量） */
+/** 清除失效歌曲：先取数量再清除（原版文案带数量）；成功后失效歌单数据源（曲目数会变） */
 async function purgeInvalidTracks(pl: Playlist) {
     try {
         const count = (await playlistApi.purgeTrackCount({ guid: pl.guid }))?.total ?? 0
         await playlistApi.purgeTrack({ guid: pl.guid })
         message.success(count > 0 ? `已清除 ${count} 首失效歌曲` : '没有需要清除的失效歌曲')
+        invalidatePlaylistCache()
+        void loadPlaylists()
     } catch (e) {
         message.error(e instanceof Error ? e.message : '清除失效歌曲失败，请重试')
     }
@@ -248,6 +249,8 @@ async function onDeleteConfirm() {
         message.success('删除歌单成功')
         showDeleteConfirm.value = false
         deleteTarget.value = null
+        // 删歌单后失效数据源（其余消费方下次读取会重新请求），并立刻刷新侧边栏
+        invalidatePlaylistCache()
         void loadPlaylists()
         // 删除的是当前打开的歌单时，退回首页
         if (route.params.playlistId === pl.guid) {
@@ -260,30 +263,15 @@ async function onDeleteConfirm() {
     }
 }
 
-/* ==================== 新建歌单 ==================== */
-const showAddPlaylist = ref(false)
-/** 编辑目标：非空时弹窗为编辑模式 */
-const editingPlaylist = ref<Playlist | null>(null)
+/* ==================== 新建 / 编辑歌单（公共弹窗入口，见 utils/playlistDialog） ==================== */
 
+/** 「+」新建歌单：走公共入口；创建成功后（数据源刷新由入口统一负责）跳转到新歌单 */
 function handleAddPlaylist() {
-    editingPlaylist.value = null
-    showAddPlaylist.value = true
-}
-
-/** 创建成功：重新拉取列表并跳转到新歌单 */
-function onPlaylistCreated(playlist: Playlist) {
-    void loadPlaylists()
-    router.push({ name: 'home-playlists', params: { playlistId: playlist.guid } })
-}
-
-/** 编辑保存成功：重新拉取列表 */
-function onPlaylistSaved(_playlist: Playlist) {
-    void loadPlaylists()
-}
-
-function onAddClose() {
-    showAddPlaylist.value = false
-    editingPlaylist.value = null
+    openPlaylistDialog({
+        onCreated: (playlist: Playlist) => {
+            router.push({ name: 'home-playlists', params: { playlistId: playlist.guid } })
+        },
+    })
 }
 
 /** 封面 blob URL 缓存：coverId → objectURL（fetchCoverUrl 内部也有缓存，此处驱动响应式更新） */

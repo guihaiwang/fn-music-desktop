@@ -1,7 +1,8 @@
 /**
  * 歌曲菜单（更多按钮 / 右键菜单）共享逻辑：
  * - buildTrackMenuItems：统一构建菜单项（含「添加到歌单」/「查看歌手」子菜单）
- * - handleTrackMenuAction：统一处理菜单动作（收藏切换 / 加入歌单为真实 API；其余返回 false 交调用方）
+ * - handleTrackMenuAction：统一处理菜单动作（收藏切换 / 下一首播放 / 加入播放列表 /
+ *   添加到歌单 / 新建歌单 / 查看专辑 均在此实现，保证首页行、表格页、右键菜单行为一致）
  *
  * 多处复用（首页曲目列表、搜索页、收藏页、歌手/专辑/歌单详情页的「更多」按钮与右键菜单）。
  */
@@ -10,6 +11,8 @@ import type { Playlist, Track } from "../api/models"
 import { favoriteTrackApi, playlistApi, invalidatePlaylistCache } from "../api/music"
 import { ApiError } from "../api/http"
 import { message } from "../components/message/message"
+import { usePlayerStore } from "../stores/player"
+import { openPlaylistDialog } from "./playlistDialog"
 
 import Play from "../assets/iconfont/play.svg?raw"
 import LeftDown from "../assets/iconfont/leftDown.svg?raw"
@@ -107,8 +110,16 @@ export async function addTrackToPlaylist(guid: string, playlistName: string, tra
 }
 
 /**
- * 统一处理菜单动作：返回 true 表示已内部处理（收藏 / 加入歌单）；
- * 返回 false 表示需要调用方处理（play/playNext/addToQueue/createPlaylist/viewAlbum/artist:<guid>/info）
+ * 统一处理菜单动作：返回 true 表示已内部处理；返回 false 表示需要调用方处理
+ * （play / artist:<guid> / info）。
+ *
+ * 已内部处理：
+ * - favorite：收藏切换
+ * - pl:<guid>：添加到歌单
+ * - playNext：「下一首播放」= 插入到当前曲目之后（player.playNext）
+ * - addToQueue：「加入播放列表」= 追加到队列末尾（player.addToQueue）
+ * - createPlaylist：打开公共「新建歌单」弹窗（与侧边栏「+」同一入口）
+ * - viewAlbum：跳转该曲目所属专辑详情页（track.album.guid）
  */
 export async function handleTrackMenuAction(item: DropdownItem, track: Track): Promise<boolean> {
   if (item.key === "favorite") {
@@ -117,6 +128,29 @@ export async function handleTrackMenuAction(item: DropdownItem, track: Track): P
   }
   if (item.key.startsWith("pl:")) {
     await addTrackToPlaylist(item.key.slice(3), item.label, track)
+    return true
+  }
+  if (item.key === "playNext") {
+    usePlayerStore().playNext(track)
+    message.success("已设为下一首")
+    return true
+  }
+  if (item.key === "addToQueue") {
+    usePlayerStore().addToQueue(track)
+    message.success("已加入播放列表")
+    return true
+  }
+  if (item.key === "createPlaylist") {
+    openPlaylistDialog()
+    return true
+  }
+  if (item.key === "viewAlbum") {
+    const albumGuid = track.album?.guid
+    // 动态引入 router：避免 utils → router → 视图 → utils 的静态循环依赖
+    if (albumGuid) {
+      const { default: router } = await import("../router")
+      void router.push({ name: "home-albums-detail", params: { albumId: albumGuid } })
+    }
     return true
   }
   return false

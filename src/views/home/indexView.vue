@@ -97,8 +97,8 @@
  *   最近添加专辑 /album/list?page=1&size=12&sort=newTrackAddedAt,desc
  *   歌单 /playlist/list + /playlist/batch-detail 补曲目数（原版同款两段式）
  */
-import { computed, onMounted, reactive, ref } from "vue"
-import { useRouter } from "vue-router"
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import RoamCard from "../../components/roamCard.vue"
 import EntryCard from "../../components/entryCard.vue"
 import Scrollbar from "../../components/Scrollbar.vue"
@@ -120,6 +120,7 @@ import { message } from "../../components/message/message"
 const PAGE_SIZE = 12
 
 const router = useRouter()
+const route = useRoute()
 const player = usePlayerStore()
 
 const roamPending = ref(false)
@@ -283,6 +284,49 @@ onMounted(() => {
     void loadPlaylists()
 })
 
+/* ==================== 切歌后刷新首页数据 ====================
+ * 切歌会改变「最近播放」等数据，因此停留在首页时重新拉取各区块一次。
+ * - 只监听 player.current?.guid：播放/暂停、拖动进度、音量变化都不会触发
+ * - 600ms debounce：连点「下一首」时只发最后一轮请求，不重复打接口
+ * - 只在首页路由生效：离开首页（或组件被缓存）不发请求；卸载时清掉定时器
+ * - 只重跑数据请求：不重建 DOM、不触发路由跳转
+ */
+const RELOAD_DEBOUNCE_MS = 600
+let reloadTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 重新拉取首页全部区块（最近播放 / 最近添加歌曲 / 最近添加专辑 / 歌单） */
+function reloadHomeData(): void {
+    void loadRecentTracks()
+    void loadAddedTracks()
+    void loadAlbums()
+    void loadPlaylists()
+}
+
+/** 安排一次防抖后的刷新；当前不在首页路由时直接忽略 */
+function scheduleHomeReload(): void {
+    if (route.name !== "home-index") return
+    if (reloadTimer) clearTimeout(reloadTimer)
+    reloadTimer = setTimeout(() => {
+        reloadTimer = null
+        // 防抖窗口内可能已导航离开首页，回调时再确认一次
+        if (route.name !== "home-index") return
+        reloadHomeData()
+    }, RELOAD_DEBOUNCE_MS)
+}
+
+watch(
+    () => player.current?.guid,
+    (guid, prevGuid) => {
+        // 仅「换了一首曲目」才刷新（暂停后恢复同一首、guid 未变则不触发）
+        if (!guid || guid === prevGuid) return
+        scheduleHomeReload()
+    },
+)
+
+onBeforeUnmount(() => {
+    if (reloadTimer) clearTimeout(reloadTimer)
+})
+
 /* ==================== 数据区交互 ==================== */
 
 /** 最近播放区块行点击：在该区块列表内播放选中曲目 */
@@ -327,10 +371,11 @@ const infoOpen = ref(false)
 const infoTrack = ref<Track | null>(null)
 
 /**
- * 首页曲目行「更多」菜单动作：
+ * 首页曲目行「更多」菜单动作（收藏 / 下一首播放 / 加入播放列表 / 添加到歌单 / 新建歌单 /
+ * 查看专辑 已由 utils/trackMenu 公共能力内部处理，不会走到这里）：
  * - info → 打开「歌曲信息」公共弹窗
  * - artist:<guid> → 跳转对应歌手详情
- * - 其余动作暂未接入，仅记录日志
+ * - 其余动作仅记录日志
  */
 function onTrackMenu(payload: { action: string; track: Track }) {
     const { action, track } = payload

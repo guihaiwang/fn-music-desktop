@@ -7,6 +7,7 @@
  * - 请求选项：fallbackMessage 等原版参数桌面端不涉及；需要中断用 opts.timeoutMs
  */
 import { invoke } from "@tauri-apps/api/core"
+import { ref } from "vue"
 import { apiRequest } from "./http"
 import { useAuthStore } from "../stores/auth"
 import type {
@@ -746,21 +747,33 @@ export const trackListApi = {
   },
 }
 
-/* ==================== 歌单列表缓存（菜单「添加到歌单」子菜单等场景） ==================== */
+/* ==================== 歌单列表：全局单一数据源（响应式） ====================
+ * 侧边栏歌单列表、「添加到歌单」子菜单、歌单页等所有需要歌单列表的地方都读这一份
+ * playlistList（响应式 ref，任一处刷新后其余消费方自动更新），不再各自维护副本。
+ * 新建 / 删除 / 重命名歌单、向歌单添加曲目后调用 invalidatePlaylistCache() 失效，
+ * 下一次 getCachedPlaylists() 会重新请求并就地更新这份数据。
+ */
 
-let playlistListCache: Playlist[] | null = null
+export const playlistList = ref<Playlist[]>([])
 
-/** 获取歌单列表（模块级缓存，菜单打开时调用；addTrack/create 后用 invalidate 失效） */
+/** 数据源是否已有服务端数据（false 时下一次 getCachedPlaylists 会真正发请求） */
+let playlistListLoaded = false
+
+/**
+ * 获取歌单列表（全局单一数据源）。
+ * @param force 强制重新请求（如删除歌单后需要立刻刷新侧边栏）
+ */
 export async function getCachedPlaylists(force = false): Promise<Playlist[]> {
-  if (playlistListCache && !force) return playlistListCache
+  if (playlistListLoaded && !force) return playlistList.value
   const resp = await playlistApi.list()
-  playlistListCache = resp.list
-  return playlistListCache
+  playlistList.value = resp.list
+  playlistListLoaded = true
+  return playlistList.value
 }
 
-/** 歌单列表缓存失效（新建/删除歌单、向歌单添加曲目后调用，trackCount 会变） */
+/** 歌单列表缓存失效（新建/删除/重命名歌单、向歌单添加曲目后调用） */
 export function invalidatePlaylistCache(): void {
-  playlistListCache = null
+  playlistListLoaded = false
 }
 
 /** GET /track/stream?guid= —— 音频流 */

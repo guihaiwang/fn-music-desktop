@@ -5,15 +5,15 @@
  * 受控用法：页面维护 { open, position, track } 状态，右键行时设置后交给本组件；
  * 组件内部构建菜单项（含歌单子菜单，歌单列表走全局缓存），并在打开时刷新缓存。
  *
- * - 内置动作：收藏切换、加入歌单（真实 API + toast）
- * - 其余动作（play/playNext/addToQueue/createPlaylist/viewAlbum/viewArtist/info）
- *   通过 @action 上抛，由页面接入播放器/路由
+ * - 内置动作（utils/trackMenu 公共实现）：收藏切换、添加到歌单、下一首播放、加入播放列表、
+ *   新建歌单、查看专辑
+ * - 其余动作（play / artist:<guid> / info）通过 @action 上抛，由页面接入播放器/路由
  */
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import ContextMenu from './contextMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
-import { getCachedPlaylists } from '../api/music'
-import type { Playlist, Track } from '../api/models'
+import { getCachedPlaylists, playlistList } from '../api/music'
+import type { Track } from '../api/models'
 import { buildTrackMenuItems, handleTrackMenuAction } from '../utils/trackMenu'
 
 const props = defineProps<{
@@ -34,11 +34,10 @@ const emit = defineEmits<{
     action: [payload: { action: string; track: Track }]
 }>()
 
-const playlists = ref<Playlist[]>([])
-
+/** 「添加到歌单」子菜单数据：直接读全局单一数据源（新建/删除歌单后自动更新） */
 async function loadPlaylists() {
     try {
-        playlists.value = await getCachedPlaylists()
+        await getCachedPlaylists()
     } catch (e) {
         console.error('[track-context-menu] load playlists failed:', e)
     }
@@ -52,7 +51,7 @@ watch(
 )
 
 const items = computed<DropdownItem[]>(() =>
-    props.track ? buildTrackMenuItems(props.track, playlists.value) : [],
+    props.track ? buildTrackMenuItems(props.track, playlistList.value) : [],
 )
 
 async function onSelect(item: DropdownItem) {

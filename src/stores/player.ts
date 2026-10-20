@@ -246,6 +246,34 @@ export const usePlayerStore = defineStore("player", () => {
     await loadCurrent()
   }
 
+  /**
+   * 「加入播放列表」：把曲目追加到队列**末尾**，不打断当前播放（不改 index）。
+   * 队列原本为空时，该曲目成为当前曲目（仅填到播放栏，不自动播放）。
+   * 漫游模式下本地队列只保留漫游当前曲目，语义不清，故先退出漫游再按上述语义追加。
+   */
+  function addToQueue(track: Track): void {
+    exitRoam()
+    queue.value.push(track)
+    if (index.value < 0) index.value = queue.value.length - 1
+    // queue/index 的 deep watch 会调用 saveQueue，无需在此重复持久化
+  }
+
+  /**
+   * 「下一首播放」：把曲目插入到**当前曲目的下一个位置**（插队），不打断当前播放。
+   * 插入点在当前之后，index 不变；当前无曲目时按追加处理并选为当前曲目。
+   * 漫游模式下同上（先退出漫游），保证插入位置可预期。
+   */
+  function playNext(track: Track): void {
+    exitRoam()
+    const i = index.value
+    if (i >= 0 && i < queue.value.length) {
+      queue.value.splice(i + 1, 0, track)
+      return
+    }
+    queue.value.push(track)
+    index.value = queue.value.length - 1
+  }
+
   async function toggle(): Promise<void> {
     if (!current.value) return
     // 引擎还没加载这首（如上次退出时恢复的队列）：先加载（加载即自动播放）
@@ -562,6 +590,8 @@ export const usePlayerStore = defineStore("player", () => {
     startRoam,
     playTrack,
     playAll,
+    addToQueue,
+    playNext,
     toggle,
     next,
     prev,
