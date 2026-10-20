@@ -1,9 +1,9 @@
 /**
  * 歌曲菜单（更多按钮 / 右键菜单）共享逻辑：
- * - buildTrackMenuItems：统一构建菜单项（含「添加到歌单」子菜单：新建歌单 + 歌单列表）
+ * - buildTrackMenuItems：统一构建菜单项（含「添加到歌单」/「查看歌手」子菜单）
  * - handleTrackMenuAction：统一处理菜单动作（收藏切换 / 加入歌单为真实 API；其余返回 false 交调用方）
  *
- * 多处复用（搜索页、收藏页的「更多」按钮与右键菜单）。
+ * 多处复用（首页曲目列表、搜索页、收藏页、歌手/专辑/歌单详情页的「更多」按钮与右键菜单）。
  */
 import type { DropdownItem } from "../components/DropdownMenu.vue"
 import type { Playlist, Track } from "../api/models"
@@ -19,6 +19,7 @@ import Unfavorite from "../assets/iconfont/unfavorite.svg?raw"
 import Page from "../assets/iconfont/page.svg?raw"
 import Albums from "../assets/iconfont/albums.svg?raw"
 import Artists from "../assets/iconfont/artists.svg?raw"
+import User from "../assets/iconfont/user.svg?raw"
 import Info from "../assets/iconfont/info.svg?raw"
 
 /** 「添加到歌单」子菜单项：新建歌单 + 歌单列表（icon 用 page.svg 歌单图标） */
@@ -44,9 +45,33 @@ export function buildTrackMenuItems(track: Track, playlists: Playlist[]): Dropdo
     },
     { key: "addToPlaylist", label: "添加到歌单", icon: Page, children: buildPlaylistChildren(playlists) },
     { key: "viewAlbum", label: "查看专辑", icon: Albums, divider: true },
-    { key: "viewArtist", label: "查看歌手", icon: Artists },
+    buildArtistMenuItem(track),
     { key: "info", label: "歌曲信息", icon: Info, divider: true },
   ]
+}
+
+/**
+ * 构建「查看歌手」菜单项（公共能力，首页/各列表页复用）：
+ * - 多歌手（>1）：hover 展开子菜单，逐个歌手一项（子项 key = `artist:<guid>`，label 为歌手名）
+ * - 单歌手：普通项，key = `artist:<guid>`
+ * - 无歌手：禁用占位项（key = viewArtist）
+ *
+ * 调用方按 key 前缀 `artist:` 取 guid 处理跳转；无 guid 项忽略即可。
+ */
+export function buildArtistMenuItem(track: Track): DropdownItem {
+  const artists = (track.artists ?? []).filter((a) => a.guid && a.name)
+  if (artists.length > 1) {
+    return {
+      key: "viewArtist",
+      label: "查看歌手",
+      icon: Artists,
+      children: artists.map((a) => ({ key: `artist:${a.guid}`, label: a.name ?? "", icon: User })),
+    }
+  }
+  if (artists.length === 1) {
+    return { key: `artist:${artists[0].guid}`, label: "查看歌手", icon: Artists }
+  }
+  return { key: "viewArtist", label: "查看歌手", icon: Artists, disabled: true }
 }
 
 /** 收藏切换（乐观更新 + 失败回滚 + toast） */
@@ -75,7 +100,7 @@ export async function addTrackToPlaylist(guid: string, playlistName: string, tra
   try {
     await playlistApi.addTrack({ guid, trackGUIDs: [track.guid] })
     invalidatePlaylistCache()
-    message.success(`已添加到「${playlistName}」`)
+    message.success(`已添加到歌单「${playlistName}」`)
   } catch (e) {
     message.error(e instanceof ApiError ? e.message : "添加失败，请重试")
   }
@@ -83,7 +108,7 @@ export async function addTrackToPlaylist(guid: string, playlistName: string, tra
 
 /**
  * 统一处理菜单动作：返回 true 表示已内部处理（收藏 / 加入歌单）；
- * 返回 false 表示需要调用方处理（play/playNext/addToQueue/createPlaylist/viewAlbum/viewArtist/info）
+ * 返回 false 表示需要调用方处理（play/playNext/addToQueue/createPlaylist/viewAlbum/artist:<guid>/info）
  */
 export async function handleTrackMenuAction(item: DropdownItem, track: Track): Promise<boolean> {
   if (item.key === "favorite") {

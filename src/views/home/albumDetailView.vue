@@ -82,7 +82,6 @@ import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
 import { usePlayerStore } from '../../stores/player'
-import { playAllAlbum } from '../../utils/playAll'
 import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -268,9 +267,9 @@ function onTrackContextAction(payload: { action: string; track: Track }) {
 
 /* ==================== 播放 ==================== */
 
-/** 播放全部：按当前排序取该专辑全量曲目整表入队（与首页专辑卡共用同一实现） */
+/** 播放全部：只播当前已拉取的专辑曲目（不再全量分页拉取） */
 function playAll() {
-    void playAllAlbum(props.albumId, { field: sortField.value, order: sortOrder.value })
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 /** 行播放：在当前列表内播放该曲目 */

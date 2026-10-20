@@ -79,6 +79,9 @@
                 </section>
             </div>
         </Scrollbar>
+
+        <!-- 歌曲信息弹窗（公共组件；首页行「更多 → 歌曲信息」是它的首个调用方） -->
+        <TrackInfoDialog v-model:open="infoOpen" :guid="infoTrack?.guid ?? ''" :track="infoTrack" />
     </div>
 </template>
 
@@ -101,11 +104,17 @@ import EntryCard from "../../components/entryCard.vue"
 import Scrollbar from "../../components/Scrollbar.vue"
 import HomeTrackList from "../../components/homeTrackList.vue"
 import HomeMediaScroller from "../../components/homeMediaScroller.vue"
+import TrackInfoDialog from "../../components/trackInfoDialog.vue"
 import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
 import { albumApi, playHistoryApi, playlistApi, trackApi } from "../../api/music"
 import type { Album, Playlist, Track } from "../../api/models"
 import { usePlayerStore } from "../../stores/player"
-import { playAllAlbum, playAllFavorites, playAllPlaylist, playAllRecent } from "../../utils/playAll"
+import {
+    playFirstPageAlbum,
+    playFirstPageFavorites,
+    playFirstPagePlaylist,
+    playFirstPageRecent,
+} from "../../utils/playAll"
 import { message } from "../../components/message/message"
 
 const PAGE_SIZE = 12
@@ -151,10 +160,10 @@ const entryPending = reactive<Record<EntryKey, boolean>>({
 })
 
 /**
- * 入口卡播放：
- * - 收藏 → 播放该用户收藏的全部歌曲（与收藏页「播放全部」同一实现）
- * - 最近播放 → 播放最近播放的全部歌曲（与最近页「播放全部」同一实现）
- * - 最近添加 → 直接播首页已加载的「最近添加歌曲」列表，不再发请求
+ * 入口卡「快捷播放」（只取第一页）：
+ * - 收藏 → 取该用户收藏第一页曲目入队
+ * - 最近播放 → 取最近播放第一页曲目入队
+ * - 最近添加 → 直接播首页已加载的「最近添加歌曲」列表（本身就是第一页），不再发请求
  */
 async function onPlayEntry(key: EntryKey) {
     if (entryPending[key]) return
@@ -165,7 +174,7 @@ async function onPlayEntry(key: EntryKey) {
     }
     entryPending[key] = true
     try {
-        await (key === "favorites" ? playAllFavorites() : playAllRecent())
+        await (key === "favorites" ? playFirstPageFavorites() : playFirstPageRecent())
     } finally {
         entryPending[key] = false
     }
@@ -289,32 +298,53 @@ function onAddedPlay(track: Track) {
 /** 媒体卡（专辑 / 歌单）播放在途集合：防同一卡片重复点击 */
 const mediaPlayPending = new Set<string>()
 
-/** 专辑卡播放：播放该专辑全部曲目（与专辑详情页「播放全部」同一实现） */
+/** 专辑卡快捷播放：只取该专辑第一页曲目 */
 async function onAlbumPlay(item: HomeMediaItem) {
     const key = `album:${item.id}`
     if (mediaPlayPending.has(key)) return
     mediaPlayPending.add(key)
     try {
-        await playAllAlbum(item.id)
+        await playFirstPageAlbum(item.id)
     } finally {
         mediaPlayPending.delete(key)
     }
 }
 
-/** 歌单卡播放：播放该歌单全部曲目（与歌单页「播放全部」同一实现） */
+/** 歌单卡快捷播放：只取该歌单第一页曲目 */
 async function onPlaylistPlay(item: HomeMediaItem) {
     const key = `playlist:${item.id}`
     if (mediaPlayPending.has(key)) return
     mediaPlayPending.add(key)
     try {
-        await playAllPlaylist(item.id)
+        await playFirstPagePlaylist(item.id)
     } finally {
         mediaPlayPending.delete(key)
     }
 }
 
+/** 歌曲信息弹窗状态（首页行「更多 → 歌曲信息」触发；公共组件的首个调用方） */
+const infoOpen = ref(false)
+const infoTrack = ref<Track | null>(null)
+
+/**
+ * 首页曲目行「更多」菜单动作：
+ * - info → 打开「歌曲信息」公共弹窗
+ * - artist:<guid> → 跳转对应歌手详情
+ * - 其余动作暂未接入，仅记录日志
+ */
 function onTrackMenu(payload: { action: string; track: Track }) {
-    console.info(`[home] track menu action: ${payload.action}`, payload.track)
+    const { action, track } = payload
+    if (action === "info") {
+        infoTrack.value = track
+        infoOpen.value = true
+        return
+    }
+    if (action.startsWith("artist:")) {
+        const artistId = action.slice("artist:".length)
+        if (artistId) void router.push({ name: "home-artists-detail", params: { artistId } })
+        return
+    }
+    console.info(`[home] track menu action: ${action}`, track)
 }
 
 function onAlbumOpen(item: HomeMediaItem) {

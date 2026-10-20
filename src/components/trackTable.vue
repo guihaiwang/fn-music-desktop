@@ -21,6 +21,8 @@ import type { DropdownItem } from './DropdownMenu.vue'
 import { fetchCoverUrl, getCachedPlaylists, COVER_SIZE } from '../api/music'
 import type { EntityRef, Playlist, Track } from '../api/models'
 import { buildTrackMenuItems } from '../utils/trackMenu'
+import { usePlayerStore } from '../stores/player'
+import { PauseIcon } from '../utils/playerUi'
 import { SCROLL_THRESHOLD } from '../utils/paging'
 
 import Play from '../assets/iconfont/play.svg?raw'
@@ -83,6 +85,21 @@ const emit = defineEmits<{
 const allSelected = computed(
     () => props.tracks.length > 0 && props.tracks.every((t) => props.selectedIds.has(t.guid)),
 )
+
+/* ==================== 播放状态（对齐首页曲目行：当前行等化条 + 序号位暂停/继续） ==================== */
+
+const player = usePlayerStore()
+
+/** 是否正在播放该行（当前播放曲目，暂停时仍视为当前曲目） */
+function isCurrent(track: Track): boolean {
+    return track.guid === player.current?.guid
+}
+
+/** 序号位点击：当前曲目 → 暂停/继续（不从头重播）；其他行 → 播放该曲目 */
+function onIndexPlay(track: Track) {
+    if (isCurrent(track)) void player.toggle()
+    else emit('play', track)
+}
 
 /* ==================== 虚拟滚动 ==================== */
 
@@ -306,8 +323,8 @@ function fmtFormat(t: Track): string {
         </div>
 
         <!-- 表格体：内部滚动 + 虚拟窗口渲染 -->
-        <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll"
-            @click="onBodyClick" @contextmenu.prevent="onBodyContextMenu">
+        <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll" @click="onBodyClick"
+            @contextmenu.prevent="onBodyContextMenu">
             <template v-if="loading">
                 <div v-for="i in skeletonCount" :key="`sk-${i}`" class="track-row track-row--skeleton"
                     aria-hidden="true">
@@ -348,6 +365,15 @@ function fmtFormat(t: Track): string {
                                     </svg>
                                 </button>
                             </template>
+                            <template v-else-if="isCurrent(item.track)">
+                                <!-- 当前播放行：序号位常显暂停/继续钮（对齐首页曲目行） -->
+                                <button type="button"
+                                    class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md is-current"
+                                    :aria-label="player.playing ? '暂停' : '继续播放'" tabindex="-1"
+                                    @click.stop="onIndexPlay(item.track)">
+                                    <span v-html="player.playing ? PauseIcon : Play"></span>
+                                </button>
+                            </template>
                             <template v-else>
                                 <span class="index-num">{{ String(item.index + 1).padStart(2, '0') }}</span>
                                 <button type="button" class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md"
@@ -361,6 +387,11 @@ function fmtFormat(t: Track): string {
                                 <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt=""
                                     draggable="false" />
                                 <span v-else class="song-cover-fallback" v-html="DefaultSongIcon"></span>
+                                <!-- 当前播放行封面叠加等化条（播放时跳动、暂停时静止；hover 让位给播放钮） -->
+                                <span v-if="isCurrent(item.track)" class="song-cover-playing"
+                                    :class="{ 'is-paused': !player.playing }" aria-hidden="true">
+                                    <span></span><span></span><span></span>
+                                </span>
                             </span>
                             <span class="song-meta">
                                 <span class="song-title">{{ item.track.title }}</span>
@@ -504,6 +535,61 @@ function fmtFormat(t: Track): string {
     visibility: hidden;
 }
 
+/* 当前播放行：序号位播放钮常显（暂停/继续），不随 hover 淡入淡出 */
+.index-play.is-current {
+    opacity: 1;
+}
+
+/* ==================== 当前播放行：封面等化条（对齐首页曲目行） ==================== */
+.song-cover-playing {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    background: rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+    transition: opacity 0.15s;
+}
+
+.song-cover-playing span {
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--ds-accent-red);
+    animation: track-table-eq 0.9s ease-in-out infinite;
+}
+
+.song-cover-playing span:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.song-cover-playing span:nth-child(3) {
+    animation-delay: 0.3s;
+}
+
+.song-cover-playing.is-paused span {
+    animation-play-state: paused;
+}
+
+.track-row:hover .song-cover-playing {
+    opacity: 0;
+}
+
+@keyframes track-table-eq {
+
+    0%,
+    100% {
+        transform: scaleY(0.35);
+    }
+
+    50% {
+        transform: scaleY(1);
+    }
+}
+
 .col-song {
     display: flex;
     min-width: 0;
@@ -512,6 +598,7 @@ function fmtFormat(t: Track): string {
 }
 
 .song-cover {
+    position: relative;
     display: flex;
     width: 40px;
     height: 40px;

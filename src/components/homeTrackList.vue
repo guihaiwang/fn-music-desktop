@@ -9,28 +9,22 @@
  *   点击暂停/继续（player.toggle()）
  * - 正在播放行封面叠加等化条标识（播放时跳动、暂停时静止）
  * - 行尾操作区 = 收藏心形（真切换，乐观更新 + toast）+ 红圆「更多」DropdownMenu
- *   （对齐原版菜单：播放/下一首播放/加入播放列表/收藏/添加到歌单/查看专辑/查看歌手/歌曲信息）
- * - 播放动作由父级接入播放器 store，收藏走 favoriteTrackApi 真实切换
+ *   （菜单配置复用 utils/trackMenu 公共能力：播放/下一首播放/加入播放列表/收藏/
+ *    添加到歌单（子菜单）/查看专辑/查看歌手（多歌手子菜单）/歌曲信息）
+ * - 播放动作由父级接入播放器 store；收藏 / 加入歌单由公共能力处理，其余动作上抛父级
  */
 import { computed, nextTick, ref, watch } from "vue"
-import { fetchCoverUrl, COVER_SIZE, favoriteTrackApi } from "../api/music"
-import { ApiError } from "../api/http"
-import { message } from "./message/message"
+import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists } from "../api/music"
 import { usePlayerStore } from "../stores/player"
 import { PauseIcon } from "../utils/playerUi"
 import DropdownMenu from "./DropdownMenu.vue"
 import type { DropdownItem } from "./DropdownMenu.vue"
-import type { Track } from "../api/models"
+import { buildTrackMenuItems, handleTrackMenuAction, toggleTrackFavorite } from "../utils/trackMenu"
+import type { Playlist, Track } from "../api/models"
 
 import PlayIcon from "../assets/iconfont/play.svg?raw"
-import LeftDownIcon from "../assets/iconfont/leftDown.svg?raw"
-import ListIcon from "../assets/iconfont/list.svg?raw"
 import FavoriteIcon from "../assets/iconfont/favorite.svg?raw"
 import UnfavoriteIcon from "../assets/iconfont/unfavorite.svg?raw"
-import LibraryIcon from "../assets/iconfont/library.svg?raw"
-import AlbumsIcon from "../assets/iconfont/albums.svg?raw"
-import ArtistsIcon from "../assets/iconfont/artists.svg?raw"
-import InfoIcon from "../assets/iconfont/info.svg?raw"
 import DefaultSongIcon from "../assets/iconfont/defaultSong.svg?raw"
 import MoreIcon from "../assets/iconfont/more.svg?raw"
 
@@ -42,7 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 行点击 / 播放按钮（父级接入播放） */
   play: [track: Track]
-  /** 菜单动作（playNext/addToQueue/addToPlaylist/viewAlbum/viewArtist/info） */
+  /** 菜单动作（收藏/加入歌单已由公共能力内部处理；其余 playNext/addToQueue/viewAlbum/artist:<guid>/info 上抛页面） */
   menu: [payload: { action: string; track: Track }]
 }>()
 
@@ -93,53 +87,31 @@ function fmtArtists(t: Track): string {
   return names.length ? names.join(" / ") : "-"
 }
 
-/* ==================== 收藏切换（乐观更新 + 失败回滚） ==================== */
+/* ==================== 收藏切换（公共能力：乐观更新 + 失败回滚 + toast） ==================== */
 
-const toggling = ref(new Set<string>())
+/** 心形按钮点击：切换收藏（复用曲目菜单的公共实现） */
+function onToggleFavorite(track: Track) {
+  void toggleTrackFavorite(track)
+}
 
-async function toggleFavorite(track: Track) {
-  if (toggling.value.has(track.guid)) return
-  toggling.value.add(track.guid)
-  const next = !track.isFavorite
-  track.isFavorite = next
+/* ==================== 行尾「更多」菜单（公共配置：含添加到歌单 / 查看歌手子菜单） ==================== */
+
+/** 歌单列表（「添加到歌单」子菜单数据；打开菜单时按需刷新，走模块级缓存） */
+const playlists = ref<Playlist[]>([])
+
+/** 拉取歌单列表（失败不阻塞菜单弹出） */
+async function loadPlaylists() {
   try {
-    await (next
-      ? favoriteTrackApi.create({ trackGUID: track.guid })
-      : favoriteTrackApi.delete({ trackGUID: track.guid }))
-    message.success(next ? "已收藏" : "已取消收藏")
+    playlists.value = await getCachedPlaylists()
   } catch (e) {
-    track.isFavorite = !next
-    message.error(e instanceof ApiError ? e.message : "操作失败，请重试")
-  } finally {
-    toggling.value.delete(track.guid)
+    console.error("[home-track-list] load playlists failed:", e)
   }
 }
 
-/* ==================== 更多菜单（对齐原版曲目下拉） ==================== */
-
-function menuItemsFor(track: Track): DropdownItem[] {
-  return [
-    { key: "play", label: "播放", icon: PlayIcon },
-    { key: "playNext", label: "下一首播放", icon: LeftDownIcon },
-    { key: "addToQueue", label: "加入播放列表", icon: ListIcon },
-    {
-      key: "favorite",
-      label: track.isFavorite ? "取消收藏" : "收藏",
-      icon: track.isFavorite ? UnfavoriteIcon : FavoriteIcon,
-      divider: true,
-    },
-    { key: "addToPlaylist", label: "添加到歌单", icon: LibraryIcon },
-    { key: "viewAlbum", label: "查看专辑", icon: AlbumsIcon, divider: true },
-    { key: "viewArtist", label: "查看歌手", icon: ArtistsIcon },
-    { key: "info", label: "歌曲信息", icon: InfoIcon, divider: true },
-  ]
-}
-
-function onMenuSelect(item: DropdownItem, track: Track) {
-  if (item.key === "favorite") {
-    void toggleFavorite(track)
-    return
-  }
+/** 菜单动作：收藏/加入歌单由公共能力内部处理，播放上抛 play，其余上抛 menu 交页面处理 */
+async function onMenuSelect(item: DropdownItem, track: Track) {
+  const handled = await handleTrackMenuAction(item, track)
+  if (handled) return
   if (item.key === "play") {
     emit("play", track)
     return
@@ -156,7 +128,7 @@ function onPlay(track: Track) {
 const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
 const rowMenuTrack = ref<Track | null>(null)
 const rowMenuItems = computed<DropdownItem[]>(() =>
-  rowMenuTrack.value ? menuItemsFor(rowMenuTrack.value) : [],
+  rowMenuTrack.value ? buildTrackMenuItems(rowMenuTrack.value, playlists.value) : [],
 )
 
 async function openRowMenu(e: MouseEvent, t: Track) {
@@ -165,6 +137,8 @@ async function openRowMenu(e: MouseEvent, t: Track) {
   const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect()
   if (!rect) return
   rowMenuTrack.value = t
+  // 子菜单需歌单列表：命中缓存时同步就绪，未命中则异步补齐后响应式更新
+  void loadPlaylists()
   await nextTick()
   rowMenuRef.value?.openAt(rect.right, rect.bottom + 4, 'right')
 }
@@ -203,7 +177,7 @@ function onRowMenuSelect(item: DropdownItem) {
       <!-- hover 行尾操作区（原版 actionNode：收藏 + 更多） -->
       <span class="track-actions" @click.stop>
         <button type="button" class="track-action-fav" :class="{ 'is-fav': t.isFavorite }"
-          :aria-label="t.isFavorite ? '取消收藏' : '收藏'" tabindex="-1" @click.stop="toggleFavorite(t)">
+          :aria-label="t.isFavorite ? '取消收藏' : '收藏'" tabindex="-1" @click.stop="onToggleFavorite(t)">
           <span v-html="t.isFavorite ? FavoriteIcon : UnfavoriteIcon"></span>
         </button>
         <span class="track-action-more" role="button" aria-label="更多操作" tabindex="-1"

@@ -101,7 +101,6 @@ import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
 import { usePlayerStore } from '../../stores/player'
-import { playAllFavorites } from '../../utils/playAll'
 import { usePagedList } from '../../utils/paging'
 import type { Track } from '../../api/models'
 
@@ -315,9 +314,9 @@ function closeTrackMenu() {
 
 /* ==================== 播放 ==================== */
 
-/** 播放全部：按当前排序取全量收藏曲目整表入队（与首页收藏卡共用同一实现） */
+/** 播放全部：只播当前已拉取的收藏曲目（不再全量分页拉取） */
 function playAll() {
-    void playAllFavorites({ field: sortField.value, order: sortOrder.value })
+    if (tracks.value.length) void player.playAll(tracks.value)
 }
 
 /** 行播放：在当前列表内播放该曲目 */
