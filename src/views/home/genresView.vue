@@ -3,7 +3,8 @@
         <!-- 左侧：风格列表（对齐原版 /genres 左栏） -->
         <aside class="genres-sidebar">
             <div class="sidebar-head">
-                <span class="sidebar-title">风格 · {{ genres.length }}</span>
+                <!-- 标题计数取服务端 total；total 未就绪（首屏加载中/接口未返回）时回退为已加载条数，避免 NaN -->
+                <span class="sidebar-title">风格 · {{ genresTotal ?? genres.length }}</span>
                 <DropdownMenu :items="listSortMenuItems" placement="bottom-end" :min-width="160"
                     @select="onListSortSelect">
                     <span class="icon-btn icon-btn--sm" role="button" aria-label="排序" tabindex="-1">
@@ -11,29 +12,29 @@
                     </span>
                 </DropdownMenu>
             </div>
-            <Scrollbar>
-                <div class="sidebar-list">
-                    <template v-if="loading">
-                        <div v-for="i in 8" :key="`sk-${i}`" class="genre-item genre-item--skeleton" aria-hidden="true">
-                            <span class="sk sk-name skeleton-shimmer"></span>
-                            <span class="sk sk-sub skeleton-shimmer"></span>
-                            <span class="sk sk-disc skeleton-shimmer"></span>
-                        </div>
-                    </template>
-                    <template v-else>
-                        <button v-for="(g, i) in sortedGenres" :key="g.guid" type="button" class="genre-item"
-                            :class="{ 'is-active': g.guid === activeGuid }" tabindex="-1" @click="selectGenre(g)">
-                            <span class="genre-info">
-                                <span class="genre-name">{{ g.name }}</span>
-                                <span class="genre-count">{{ g.trackCount ?? 0 }} 首歌</span>
-                            </span>
-                            <!-- 右侧圆形黑胶：黑胶底图 + 四色圆片轮转 -->
-                            <span class="genre-disc" aria-hidden="true">
-                                <img class="genre-disc-vinyl" :src="VinylImg" alt="" draggable="false" />
-                                <img class="genre-disc-label" :src="discFor(i)" alt="" draggable="false" />
-                            </span>
-                        </button>
-                    </template>
+            <Scrollbar ref="scrollRef" class="sidebar-scroll" @scroll="onListScroll">
+                <div v-if="loading" class="sidebar-list">
+                    <div v-for="i in 8" :key="`sk-${i}`" class="genre-item genre-item--skeleton" aria-hidden="true">
+                        <span class="sk sk-name skeleton-shimmer"></span>
+                        <span class="sk sk-sub skeleton-shimmer"></span>
+                        <span class="sk sk-disc skeleton-shimmer"></span>
+                    </div>
+                </div>
+                <div v-else-if="genres.length === 0" class="sidebar-empty">暂无风格</div>
+                <div v-else class="sidebar-virtual" :style="{ height: `${totalH}px` }">
+                    <button v-for="it in visibleItems" :key="it.genre.guid" type="button" class="genre-item"
+                        :class="{ 'is-active': it.genre.guid === activeGuid }"
+                        :style="{ transform: `translateY(${it.top}px)` }" tabindex="-1" @click="selectGenre(it.genre)">
+                        <span class="genre-info">
+                            <span class="genre-name">{{ it.genre.name }}</span>
+                            <span class="genre-count">{{ it.genre.trackCount ?? 0 }} 首歌</span>
+                        </span>
+                        <!-- 右侧圆形黑胶：黑胶底图 + 四色圆片轮转（index 用全局序号，滚动时配色稳定） -->
+                        <span class="genre-disc" aria-hidden="true">
+                            <img class="genre-disc-vinyl" :src="VinylImg" alt="" draggable="false" />
+                            <img class="genre-disc-label" :src="discFor(it.index)" alt="" draggable="false" />
+                        </span>
+                    </button>
                 </div>
             </Scrollbar>
         </aside>
@@ -55,10 +56,13 @@
                                     <span v-html="ListIcon" class="pill-icon"></span>
                                     <span>加入播放列表</span>
                                 </button>
-                                <button type="button" class="ds-pill ds-pill--lg" @click="addSelectedToPlaylist">
-                                    <span v-html="LibraryIcon" class="pill-icon"></span>
-                                    <span>添加到歌单</span>
-                                </button>
+                                <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                                    @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                                    <button type="button" class="ds-pill ds-pill--lg">
+                                        <span v-html="LibraryIcon" class="pill-icon"></span>
+                                        <span>添加到歌单</span>
+                                    </button>
+                                </DropdownMenu>
                                 <button type="button" class="ds-pill ds-pill--lg" @click="exitSelectionMode">
                                     <span>完成</span>
                                 </button>
@@ -93,7 +97,7 @@
                 <TrackTable class="fill-table" :tracks="tracks" :loading="tracksLoading" :selection-mode="selectionMode"
                     :selected-ids="selectedIds" :total="trackTotal ?? active?.trackCount ?? 0" :has-more="hasMore"
                     :loading-more="loadingMore" :reset-key="`${activeGuid}|${sortField}|${sortOrder}`"
-                    :show-favorite-column="true" empty-text="该风格下暂无歌曲" @play="playTrack"
+                    empty-text="该风格下暂无歌曲" @play="playTrack"
                     @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll"
                     @load-more="loadMore" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
             </div>
@@ -112,7 +116,7 @@
  * - 右栏：选中风格详情——大标题/歌曲数/按钮组（播放全部·排序·更多）+ 右侧大黑胶图 + 歌曲表
  * - 数据：genreApi.list → 默认选中第一个 → genreApi.detail + genreApi.tracks
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { genreApi, trackApi } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
@@ -123,10 +127,11 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Genre, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 
 const player = usePlayerStore()
-import { usePagedList } from '../../utils/paging'
+import { SCROLL_THRESHOLD, usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
@@ -151,59 +156,156 @@ function discFor(index: number): string {
     return DISCS[((index % DISCS.length) + DISCS.length) % DISCS.length]
 }
 
-/* ==================== 左栏：风格列表 ==================== */
+/* ==================== 左栏：风格列表（服务端排序 + 分页 + 虚拟滚动） ==================== */
 
-const genres = ref<Genre[]>([])
-const loading = ref(true)
 const activeGuid = ref<string | null>(null)
 
-/** 左栏排序：字段（风格名 / 按歌曲数）+ 方向；默认按歌曲数降序（对齐原版顺序） */
-const listSortField = ref<'name' | 'count'>('count')
+/** 左栏排序：服务端 sort 字段（风格名 name / 歌曲数 trackCount）+ 方向；默认按歌曲数降序（对齐原版顺序） */
+const listSortField = ref<'name' | 'trackCount'>('trackCount')
 const listSortOrder = ref<'asc' | 'desc'>('desc')
+
+const {
+    items: genres,
+    total: genresTotal,
+    loading,
+    loadingMore: listLoadingMore,
+    hasMore: listHasMore,
+    reload: reloadGenres,
+    loadMore: loadMoreGenres,
+} = usePagedList<Genre>({
+    fetchPage: (page, size) =>
+        genreApi.list({ page, size, sort: { field: listSortField.value, order: listSortOrder.value } }),
+    onError: (e) => {
+        console.error('[genres] load list failed:', e)
+        message.error(e instanceof ApiError ? e.message : '加载风格失败')
+    },
+})
+
+/** 左栏列表项间距（.sidebar-list / .sidebar-virtual 的 gap）+ 卡片高度兜底值（优先取实测高度） */
+const LIST_GAP = 8
+const LIST_ITEM_H_FALLBACK = 80
+/** 虚拟滚动上下预渲染行数 */
+const LIST_OVERSCAN = 3
+
+const scrollRef = ref<InstanceType<typeof Scrollbar> | null>(null)
+const scrollTop = ref(0)
+const viewportH = ref(600)
+const itemH = ref(0)
+let ro: ResizeObserver | null = null
+
+/** 左栏滚动容器（Scrollbar 根节点 overflow:hidden，视口高从它取） */
+function scrollEl(): HTMLElement | undefined {
+    return scrollRef.value?.$el as HTMLElement | undefined
+}
+
+function refreshViewport() {
+    const el = scrollEl()
+    if (el) viewportH.value = el.clientHeight || 600
+}
+
+/** 实测风格卡高度：行高取自现有卡片样式（卡片高 80px + 间距 8px），不照抄表格的 64px。
+ *  选择器限定在虚拟层内，避免误测骨架卡（骨架 112px） */
+function measureItem() {
+    const el = scrollEl()?.querySelector('.sidebar-virtual .genre-item') as HTMLElement | null
+    if (el && el.offsetHeight > 0) itemH.value = el.offsetHeight
+}
+
+onMounted(() => {
+    refreshViewport()
+    const el = scrollEl()
+    if (el && typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+            refreshViewport()
+            void nextTick(measureItem)
+        })
+        ro.observe(el)
+    }
+    void nextTick(measureItem)
+})
+
+onBeforeUnmount(() => {
+    ro?.disconnect()
+    ro = null
+})
+
+/** 单行行高 = 卡片高 + 间距；虚拟总高为 n 行减掉最后一个间距 */
+const rowH = computed(() => (itemH.value || LIST_ITEM_H_FALLBACK) + LIST_GAP)
+const totalH = computed(() => Math.max(0, genres.value.length * rowH.value - LIST_GAP))
+
+const startIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / rowH.value) - LIST_OVERSCAN))
+const endIndex = computed(() =>
+    Math.min(genres.value.length, Math.ceil((scrollTop.value + viewportH.value) / rowH.value) + LIST_OVERSCAN),
+)
+
+/** 可视窗口内的风格项（带全局序号，供圆片配色与绝对定位使用） */
+const visibleItems = computed(() => {
+    const rows: { genre: Genre; index: number; top: number }[] = []
+    for (let i = startIndex.value; i < endIndex.value; i++) {
+        const genre = genres.value[i]
+        if (genre) rows.push({ genre, index: i, top: i * rowH.value })
+    }
+    return rows
+})
+
+function onListScroll(payload: { scrollTop: number }) {
+    scrollTop.value = payload.scrollTop
+    maybeLoadMore()
+}
+
+/* 触底加载下一页：剩余滚动距离（虚拟总高 − 已滚 − 视口）≤ 200px 时拉下一页 */
+function maybeLoadMore() {
+    if (!listHasMore.value || loading.value || listLoadingMore.value) return
+    if (totalH.value - scrollTop.value - viewportH.value <= SCROLL_THRESHOLD) void loadMoreGenres()
+}
+
+/* 追加数据 / 加载态 / 视口变化后补一次检测（首屏不足一屏时自动续拉，直到加载完） */
+watch([() => genres.value.length, listHasMore, listLoadingMore, viewportH], () => void nextTick(maybeLoadMore), {
+    flush: 'post',
+})
+
+/* 数据条数变化后重新测量卡片高（DOM 更新完成后） */
+watch(() => genres.value.length, () => void nextTick(measureItem), { flush: 'post' })
+
+/** 当前选中风格在列表中的序号（右栏大黑胶配色用；未选中/已不在列表时取 0） */
+const activeIndex = computed(() => Math.max(0, genres.value.findIndex((g) => g.guid === activeGuid.value)))
 
 const listSortMenuItems = computed<DropdownItem[]>(() => [
     { key: 'lfield:name', label: '风格名', icon: listSortField.value === 'name' ? CheckIcon : CheckIconGhost },
-    { key: 'lfield:count', label: '按歌曲数', icon: listSortField.value === 'count' ? CheckIcon : CheckIconGhost },
+    {
+        key: 'lfield:trackCount',
+        label: '按歌曲数',
+        icon: listSortField.value === 'trackCount' ? CheckIcon : CheckIconGhost,
+    },
     { key: 'lsort-divider', label: '', divider: true },
     { key: 'lorder:asc', label: '升序', icon: listSortOrder.value === 'asc' ? CheckIcon : CheckIconGhost },
     { key: 'lorder:desc', label: '降序', icon: listSortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
 ])
 
+/**
+ * 左栏排序菜单：切换维度/方向后按新 sort 重查第一页（服务端排序，不再本地排序），
+ * 并把左栏列表滚回顶部。过期响应由分页器的请求令牌丢弃（快速连点排序不会旧数据回填）。
+ */
 function onListSortSelect(item: DropdownItem) {
     if (item.key.startsWith('lfield:')) {
-        listSortField.value = item.key.slice(7) as 'name' | 'count'
+        const field = item.key.slice(7) as 'name' | 'trackCount'
+        if (field === listSortField.value) return
+        listSortField.value = field
+    } else if (item.key.startsWith('lorder:')) {
+        const order = item.key.slice(7) as 'asc' | 'desc'
+        if (order === listSortOrder.value) return
+        listSortOrder.value = order
+    } else {
         return
     }
-    if (item.key.startsWith('lorder:')) {
-        listSortOrder.value = item.key.slice(7) as 'asc' | 'desc'
-    }
+    scrollTop.value = 0
+    void nextTick(() => scrollRef.value?.setScrollTop(0))
+    void loadGenres()
 }
 
-const sortedGenres = computed(() => {
-    const factor = listSortOrder.value === 'asc' ? 1 : -1
-    return [...genres.value].sort((a, b) => {
-        if (listSortField.value === 'count') return ((a.trackCount ?? 0) - (b.trackCount ?? 0)) * factor
-        return a.name.localeCompare(b.name, 'zh') * factor
-    })
-})
-
-const activeIndex = computed(() => Math.max(0, sortedGenres.value.findIndex((g) => g.guid === activeGuid.value)))
-
+/** 载入左栏第一页；首次加载后默认选中列表首项（服务端按歌曲数降序，即原版顺序） */
 async function loadGenres() {
-    loading.value = true
-    try {
-        const resp = await genreApi.list({ page: 1, size: 200 })
-        genres.value = resp?.list ?? []
-        if (genres.value.length && !activeGuid.value) {
-            void selectGenre(sortedGenres.value[0])
-        }
-    } catch (e) {
-        console.error('[genres] load failed:', e)
-        genres.value = []
-        message.error(e instanceof ApiError ? e.message : '加载风格失败')
-    } finally {
-        loading.value = false
-    }
+    await reloadGenres()
+    if (genres.value.length && !activeGuid.value) selectGenre(genres.value[0])
 }
 
 void loadGenres()
@@ -241,7 +343,6 @@ const selectedIds = ref(new Set<string>())
 const allSelected = computed(
     () => tracks.value.length > 0 && tracks.value.every((t) => selectedIds.value.has(t.guid)),
 )
-const selectedCount = computed(() => selectedIds.value.size)
 
 function enterSelectionMode() {
     selectionMode.value = true
@@ -264,17 +365,12 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
-function playSelected() {
-    console.info(`[genres] play selected: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToQueue() {
-    console.info(`[genres] add selected to queue: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToPlaylist() {
-    console.info(`[genres] add selected to playlist: ${selectedCount.value} tracks`)
-}
+/* 多选批量：加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与收藏页 / 最近页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks,
+    selectedIds,
+    logTag: '[genres]',
+})
 
 const sortMenuItems = computed<DropdownItem[]>(() => [
     {
@@ -405,6 +501,32 @@ function playTrack(track: Track) {
     flex-direction: column;
     gap: 8px;
     padding: 4px 12px 20px;
+}
+
+/* 左栏滚动区：占满标题栏以下高度 */
+.sidebar-scroll {
+    min-height: 0;
+    flex: 1;
+}
+
+/* 虚拟滚动内容层：高度 = 总行高（行高 = 卡片实测高 + 间距）；
+   左右/上下留白用 margin，保证绝对定位的行与容器坐标一致 */
+.sidebar-virtual {
+    position: relative;
+    margin: 4px 12px 20px;
+}
+
+/* 虚拟行：绝对定位 + translateY 定位（卡片高与间距由脚本实测/常量给出，非表格的 64px） */
+.sidebar-virtual .genre-item {
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.sidebar-empty {
+    padding: 16px 12px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.4);
 }
 
 /* 风格卡（左栏）：180px 宽；名字+歌数，右侧黑胶超界 */

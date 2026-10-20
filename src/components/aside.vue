@@ -1,5 +1,5 @@
 <template>
-    <div class="aside-content" :class="{ 'is-collapsed': isCollapsed }" data-tauri-drag-region>
+    <div class="aside-content" :class="{ 'is-collapsed': isCollapsed, 'isWindows': isWindows }" data-tauri-drag-region>
         <div class="user-dd">
             <DropdownMenu stretch :items="userItems" placement="bottom-end" @select="onUserSelect">
                 <div class="user" :title="auth.serverName || auth.serverUrl || '未连接服务器'">
@@ -97,6 +97,8 @@ import { useAuthStore } from '../stores/auth'
 import { logout } from '../api/auth'
 import { fetchCoverUrl, getCachedPlaylists, invalidatePlaylistCache, playlistApi, playlistList } from '../api/music'
 import type { Playlist } from '../api/models'
+import { playFirstPagePlaylist, playFirstPagePlaylistShuffle } from '../utils/playAll'
+import { usePlayerStore } from '../stores/player'
 import { closePlaylistDialog, notifyPlaylistCreated, notifyPlaylistSaved, openPlaylistDialog, playlistDialog } from '../utils/playlistDialog'
 import { message } from './message/message'
 import DropdownMenu, { type DropdownItem } from './DropdownMenu.vue'
@@ -108,10 +110,14 @@ import Right from '../assets/iconfont/right.svg?raw'
 import Plus from '../assets/iconfont/plus.svg?raw'
 import Pin from '../assets/iconfont/pin.svg?raw'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { platform } from '@tauri-apps/plugin-os'
 
 const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
+const player = usePlayerStore()
+/** 置顶 = 窗口 always-on-top（Tauri 窗口能力，非歌单接口）。
+ *  注意不能假设默认 false：挂载时必须从窗口 API 读取真实状态，否则已置顶会被误判成未置顶。 */
 const isPinned = ref(false)
 
 const LogoutIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`
@@ -198,12 +204,14 @@ function onContextSelect(item: DropdownItem) {
     if (!pl) return
     switch (item.key) {
         case 'play':
-            // TODO: 接入播放器后实现
-            message.info('播放功能开发中')
+            // 顺序模式播放该歌单：侧边栏属快捷入口，曲目取第一页（与首页歌单卡同款）
+            player.setPlayMode('order')
+            void playFirstPagePlaylist(pl.guid)
             break
         case 'random':
-            // TODO: 接入播放器后实现
-            message.info('随机播放功能开发中')
+            // 随机模式播放该歌单：同样取第一页，且首曲随机（与收藏页随机播放一致）
+            player.setPlayMode('random')
+            void playFirstPagePlaylistShuffle(pl.guid)
             break
         case 'purge':
             void purgeInvalidTracks(pl)
@@ -292,7 +300,11 @@ watch(
     { immediate: true },
 )
 
-onMounted(loadPlaylists)
+onMounted(() => {
+    void loadPlaylists()
+    // 置顶状态以服务端（窗口 API）为准：挂载时同步一次，避免默认 false 造成误判
+    void syncPinState()
+})
 
 async function onUserSelect(item: DropdownItem) {
     if (item.key !== 'logout') return
@@ -315,6 +327,8 @@ const menus = [
     { title: "音乐库", path: 'home-library', icon: LibraryIcon },
 ]
 const isCollapsed = ref(false)
+/** 当前平台是否为 Windows（与 App.vue 同源：Tauri OS 插件 platform()），供侧栏样式类 isWindows 使用 */
+const isWindows = computed(() => platform() === 'windows')
 const width = ref('220px')
 
 function handleClick(path: string) {
@@ -330,12 +344,18 @@ function handleCollapse() {
     }
 }
 
+/** 置顶按钮点击：切换窗口置顶，并以窗口 API 返回的真实状态回写 isPinned（不靠本地标记猜） */
 async function handlePinClick() {
     if (isPinned.value) {
-        cancelWindowTop()
+        await cancelWindowTop()
     } else {
-        setWindowTop()
+        await setWindowTop()
     }
+    isPinned.value = await checkIsTop()
+}
+
+/** 从窗口 API 同步一次置顶状态（挂载时调用；窗口被外部改变时也可复用） */
+async function syncPinState() {
     isPinned.value = await checkIsTop()
 }
 
@@ -351,12 +371,10 @@ async function cancelWindowTop() {
     await win.setAlwaysOnTop(false)
 }
 
-// 查询当前是否已经置顶
+// 查询当前是否已经置顶（窗口 always-on-top 的真实状态）
 async function checkIsTop() {
     const win = getCurrentWindow()
-    const isOnTop = await win.isAlwaysOnTop()
-    console.log("是否置顶：", isOnTop)
-    return isOnTop
+    return await win.isAlwaysOnTop()
 }
 </script>
 
@@ -429,6 +447,10 @@ async function checkIsTop() {
     transition: width 0.5s cubic-bezier(.4, 0, .2, 1);
     backdrop-filter: blur(44px);
     -webkit-backdrop-filter: blur(44px);
+
+    &.isWindows {
+        padding-top: 15px;
+    }
 
     .null {
         flex: 1 1 auto;

@@ -18,10 +18,13 @@
                             <span v-html="ListIcon" class="pill-icon"></span>
                             <span>加入播放列表</span>
                         </button>
-                        <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
-                            <span v-html="LibraryIcon" class="pill-icon"></span>
-                            <span>添加到歌单</span>
-                        </button>
+                        <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                            @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                            <button type="button" class="ds-pill">
+                                <span v-html="LibraryIcon" class="pill-icon"></span>
+                                <span>添加到歌单</span>
+                            </button>
+                        </DropdownMenu>
                         <button type="button" class="ds-pill" @click="exitSelectionMode">
                             <span>完成</span>
                         </button>
@@ -47,7 +50,7 @@
 
             <!-- 曲目表格（公共组件） -->
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                :selected-ids="selectedIds" :total="total" :show-favorite-column="true" :has-more="hasMore"
+                :selected-ids="selectedIds" :total="total" :has-more="hasMore"
                 :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`" empty-text="音乐库暂无歌曲"
                 @play="playTrack" @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
                 @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
@@ -78,6 +81,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 
@@ -186,19 +190,12 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
-const selectedCount = computed(() => selectedIds.value.size)
-
-function playSelected() {
-    console.info(`[library] play selected: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToQueue() {
-    console.info(`[library] add selected to queue: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToPlaylist() {
-    console.info(`[library] add selected to playlist: ${selectedCount.value} tracks`)
-}
+/* 多选批量：加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与收藏页 / 最近页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks,
+    selectedIds,
+    logTag: '[library]',
+})
 
 /* ==================== 菜单动作 ==================== */
 

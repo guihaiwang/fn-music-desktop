@@ -26,6 +26,8 @@ const props = defineProps<{
      * 由页面执行「取消收藏并从列表移除」
      */
     unfavoriteAsAction?: boolean
+    /** 需排除的菜单项 key（如专辑详情页排除 viewAlbum）；不传时菜单项与既有行为完全一致 */
+    excludeKeys?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -51,7 +53,7 @@ watch(
 )
 
 const items = computed<DropdownItem[]>(() =>
-    props.track ? buildTrackMenuItems(props.track, playlistList.value) : [],
+    props.track ? buildTrackMenuItems(props.track, playlistList.value, props.excludeKeys) : [],
 )
 
 async function onSelect(item: DropdownItem) {

@@ -19,28 +19,34 @@
                             <span v-html="ListIcon" class="pill-icon"></span>
                             <span>加入播放列表</span>
                         </button>
-                        <button type="button" class="ds-pill ds-pill--lg" @click="addSelectedToPlaylist">
-                            <span v-html="LibraryIcon" class="pill-icon"></span>
-                            <span>添加到歌单</span>
-                        </button>
+                        <!-- 添加到歌单：歌单子菜单（含新建歌单），与右键/更多菜单同一数据源 -->
+                        <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                            @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                            <button type="button" class="ds-pill ds-pill--lg">
+                                <span v-html="LibraryIcon" class="pill-icon"></span>
+                                <span>添加到歌单</span>
+                            </button>
+                        </DropdownMenu>
                         <button type="button" class="ds-pill ds-pill--lg" @click="exitSelectionMode">
                             <span>完成</span>
                         </button>
                     </template>
                     <template v-else>
-                        <button type="button" class="ds-pill ds-pill--lg ds-pill--primary" @click="playAll">
+                        <!-- 播放全部 / 多选仅在「歌曲」Tab 显示（专辑 Tab 由卡片播放钮直接顺序播放） -->
+                        <button v-if="activeTab === 'track'" type="button" class="ds-pill ds-pill--lg ds-pill--primary"
+                            @click="playAll">
                             <span v-html="Play" class="pill-icon"></span>
                             <span>播放全部</span>
                         </button>
-                        <!-- 排序（圆形图标钮 + 下拉菜单） -->
+                        <!-- 排序（圆形图标钮 + 下拉菜单）：菜单项随 Tab 切换（歌曲 / 专辑 两套字段） -->
                         <DropdownMenu :items="sortMenuItems" placement="bottom-start" :min-width="160"
                             @select="onSortSelect">
                             <span class="icon-btn" role="button" aria-label="排序" tabindex="-1">
                                 <span class="icon-slot" v-html="SortIcon"></span>
                             </span>
                         </DropdownMenu>
-                        <!-- 多选入口（圆形图标钮） -->
-                        <button type="button" class="icon-btn" aria-label="多选" tabindex="-1"
+                        <!-- 多选入口（圆形图标钮），仅歌曲 Tab -->
+                        <button v-if="activeTab === 'track'" type="button" class="icon-btn" aria-label="多选" tabindex="-1"
                             @click="enterSelectionMode">
                             <span class="icon-slot" v-html="Multiple"></span>
                         </button>
@@ -64,7 +70,7 @@
         <TrackTable v-if="activeTab === 'track'" class="fill-table" :tracks="tracks" :loading="tracksLoading"
             :selection-mode="selectionMode" :selected-ids="selectedIds"
             :total="trackTotal ?? info?.trackCount ?? tracks.length" :has-more="hasMore" :loading-more="loadingMore"
-            :reset-key="`${artistId}|${sortOrder}`" :show-favorite-column="true" empty-text="该歌手暂无歌曲"
+            :reset-key="`${artistId}|${sortOrder}`" empty-text="该歌手暂无歌曲"
             @play="playTrack" @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
             @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
             @menu-select="onMenuSelect" />
@@ -119,6 +125,8 @@ import TrackContextMenu from './trackContextMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
 import type { Album, Artist, Track } from '../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../utils/trackMenu'
+import { useBatchTrackActions } from '../utils/useBatchTrackActions'
+import { playFirstPageAlbum } from '../utils/playAll'
 import { usePlayerStore } from '../stores/player'
 import { isNearBottom, scrollWrapOf, usePagedList } from '../utils/paging'
 
@@ -148,6 +156,11 @@ const activeTab = ref<'track' | 'album'>('track')
 
 /** 歌曲排序方向（原版 ArtistTrack 只有「按添加日期 createdAt」一个字段，仅方向可选） */
 const sortOrder = ref<'asc' | 'desc'>('desc')
+
+/** 专辑 Tab 排序：字段（对齐 /album/artist-detail/list 的 sort）+ 方向；默认按发行年份降序 */
+type AlbumSortField = 'newTrackAddedAt' | 'releaseYear' | 'name' | 'trackCount'
+const albumSortField = ref<AlbumSortField>('releaseYear')
+const albumSortOrder = ref<'asc' | 'desc'>('desc')
 
 function fmtMeta(a: Artist | null | undefined): string {
     if (!a) return ''
@@ -187,7 +200,10 @@ const {
     onError: (e) => message.error(e instanceof ApiError ? e.message : '加载歌手详情失败'),
 })
 
-/* ==================== 专辑 Tab（分页 + 触底加载） ==================== */
+/* ==================== 专辑 Tab（分页 + 触底加载，按需懒加载） ==================== */
+
+/** 已请求过专辑数据的歌手 guid：专辑 tab 未打开前不发 artist-detail/list */
+const albumsArtistId = ref<string | null>(null)
 
 const {
     items: albums,
@@ -198,9 +214,45 @@ const {
     reload: loadAlbums,
     loadMore: loadMoreAlbums,
 } = usePagedList<Album>({
-    fetchPage: (page, size) => albumApi.artistDetailList({ artistGUID: props.artistId, page, size }),
-    onError: (e) => message.error(e instanceof ApiError ? e.message : '加载歌手专辑失败'),
+    fetchPage: (page, size) =>
+        albumApi.artistDetailList({
+            artistGUID: props.artistId,
+            page,
+            size,
+            sort: { field: albumSortField.value, order: albumSortOrder.value },
+        }),
+    onError: (e) => {
+        // 加载失败：清除标记，待再次进入专辑 tab 时重试
+        albumsArtistId.value = null
+        message.error(e instanceof ApiError ? e.message : '加载歌手专辑失败')
+    },
 })
+
+/** 按需加载当前歌手的专辑：专辑 tab 首次打开、或在专辑 tab 下切换歌手时触发 */
+async function ensureAlbums() {
+    const id = props.artistId
+    if (!id || albumsArtistId.value === id) return
+    albumsArtistId.value = id
+    await loadAlbums()
+}
+
+/** 专辑排序切换：以新排序重查第一页并回到网格顶部（同时标记该歌手已加载） */
+function reloadAlbums() {
+    const id = props.artistId
+    if (!id) return
+    albumsArtistId.value = id
+    void nextTick(() => albumsScrollRef.value?.setScrollTop(0))
+    void loadAlbums()
+}
+
+/* 专辑 tab 激活 / 歌手切换时按需拉取（未打开专辑 tab 则不请求，避免多余调用） */
+watch(
+    [() => props.artistId, activeTab],
+    () => {
+        if (activeTab.value === 'album') void ensureAlbums()
+    },
+    { immediate: true },
+)
 
 const albumsScrollRef = ref<InstanceType<typeof Scrollbar> | null>(null)
 
@@ -224,7 +276,6 @@ const selectedIds = ref(new Set<string>())
 const allSelected = computed(
     () => tracks.value.length > 0 && tracks.value.every((t) => selectedIds.value.has(t.guid)),
 )
-const selectedCount = computed(() => selectedIds.value.size)
 
 function enterSelectionMode() {
     selectionMode.value = true
@@ -247,32 +298,68 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
-function playSelected() {
-    console.info(`[artist-detail] play selected: ${selectedCount.value} tracks`)
-}
+/* 多选批量：播放 + 加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与收藏页/最近页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks,
+    selectedIds,
+    logTag: '[artist-detail]',
+})
 
-function addSelectedToQueue() {
-    console.info(`[artist-detail] add selected to queue: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToPlaylist() {
-    console.info(`[artist-detail] add selected to playlist: ${selectedCount.value} tracks`)
-}
+/* 切到专辑 Tab 时退出多选（专辑 Tab 无多选入口，避免残留批量按钮） */
+watch(activeTab, (tab) => {
+    if (tab === 'album') exitSelectionMode()
+})
 
 /* ==================== 排序 ==================== */
 
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
-const sortMenuItems = computed<DropdownItem[]>(() => [
-    { key: 'field:createdAt', label: '按添加日期', icon: CheckIcon },
-    { key: 'sort-divider', label: '', divider: true },
-    { key: 'order:asc', label: '升序', icon: sortOrder.value === 'asc' ? CheckIcon : CheckIconGhost },
-    { key: 'order:desc', label: '降序', icon: sortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
-])
+/** 排序菜单项：随 Tab 切换——歌曲 Tab = 按添加日期 + 方向；专辑 Tab = 更新日期/发行年份/标题/歌曲数 + 方向 */
+const sortMenuItems = computed<DropdownItem[]>(() => {
+    if (activeTab.value === 'album') {
+        const albumFields: { key: string; label: string; field: AlbumSortField }[] = [
+            { key: 'field:newTrackAddedAt', label: '按更新日期', field: 'newTrackAddedAt' },
+            { key: 'field:releaseYear', label: '按发行年份', field: 'releaseYear' },
+            { key: 'field:name', label: '按标题', field: 'name' },
+            { key: 'field:trackCount', label: '按歌曲数', field: 'trackCount' },
+        ]
+        return [
+            ...albumFields.map((f) => ({
+                key: f.key,
+                label: f.label,
+                icon: albumSortField.value === f.field ? CheckIcon : CheckIconGhost,
+            })),
+            { key: 'sort-divider', label: '', divider: true },
+            { key: 'order:asc', label: '升序', icon: albumSortOrder.value === 'asc' ? CheckIcon : CheckIconGhost },
+            { key: 'order:desc', label: '降序', icon: albumSortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
+        ]
+    }
+    return [
+        { key: 'field:createdAt', label: '按添加日期', icon: CheckIcon },
+        { key: 'sort-divider', label: '', divider: true },
+        { key: 'order:asc', label: '升序', icon: sortOrder.value === 'asc' ? CheckIcon : CheckIconGhost },
+        { key: 'order:desc', label: '降序', icon: sortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
+    ]
+})
 
-/** 方向变化 → 以新 sort 参数重查第一页 */
+/** 排序变化 → 以新 sort 参数重查第一页（歌曲 Tab 查歌曲、专辑 Tab 查专辑） */
 function onSortSelect(item: DropdownItem) {
+    if (activeTab.value === 'album') {
+        if (item.key.startsWith('field:')) {
+            const field = item.key.slice(6) as AlbumSortField
+            if (field === albumSortField.value) return
+            albumSortField.value = field
+        } else if (item.key.startsWith('order:')) {
+            const order = item.key.slice(6) as 'asc' | 'desc'
+            if (order === albumSortOrder.value) return
+            albumSortOrder.value = order
+        } else {
+            return
+        }
+        if (props.artistId) reloadAlbums()
+        return
+    }
     if (!item.key.startsWith('order:')) return
     const order = item.key.slice(6) as 'asc' | 'desc'
     if (order === sortOrder.value) return
@@ -326,8 +413,13 @@ function openAlbum(al: Album) {
     void router.push({ name: 'home-albums-detail', params: { albumId: al.guid } })
 }
 
+/**
+ * 专辑卡播放钮：先把播放模式显式切到顺序（不继承用户上次的随机/单曲模式），
+ * 再取该专辑「第一页」曲目整表入队顺序播放（与专辑页卡片快捷播放同一规则，见 utils/playAll）。
+ */
 function playAlbum(al: Album) {
-    console.info(`[artist-detail] play album: ${al.name} (${al.guid})`)
+    player.setPlayMode('order')
+    void playFirstPageAlbum(al.guid)
 }
 
 /* ==================== 数据源切换 ==================== */
@@ -349,7 +441,7 @@ watch(
         exitSelectionMode()
         if (!id) return
         void loadTracks()
-        void loadAlbums()
+        // 专辑数据按需懒加载（见 ensureAlbums）：专辑 tab 未打开时不请求 artist-detail/list
         void loadDetail(id)
     },
     { immediate: true },

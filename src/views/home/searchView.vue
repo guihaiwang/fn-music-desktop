@@ -19,10 +19,13 @@
                             <span v-html="ListIcon" class="pill-icon"></span>
                             <span>加入播放列表</span>
                         </button>
-                        <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
-                            <span v-html="LibraryIcon" class="pill-icon"></span>
-                            <span>添加到歌单</span>
-                        </button>
+                        <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                            @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                            <button type="button" class="ds-pill">
+                                <span v-html="LibraryIcon" class="pill-icon"></span>
+                                <span>添加到歌单</span>
+                            </button>
+                        </DropdownMenu>
                     </div>
                     <button type="button" class="ds-pill" @click="exitSelectionMode">
                         <span>完成</span>
@@ -172,8 +175,10 @@ import { message } from '../../components/message/message'
 import TrackContextMenu from '../../components/trackContextMenu.vue'
 import TrackTable from '../../components/trackTable.vue'
 import Scrollbar from '../../components/Scrollbar.vue'
+import DropdownMenu from '../../components/DropdownMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { isNearBottom, scrollWrapOf, usePagedList } from '../../utils/paging'
 import type { Album, Artist, EntityRef, Playlist, Track } from '../../api/models'
@@ -431,8 +436,6 @@ const allSelected = computed(
     () => trackResults.value.length > 0 && trackResults.value.every((t) => selectedIds.value.has(t.guid)),
 )
 
-const selectedCount = computed(() => selectedIds.value.size)
-
 function enterSelectionMode() {
     selectionMode.value = true
     selectedIds.value = new Set()
@@ -461,17 +464,12 @@ watch(query, () => {
     if (selectionMode.value) selectedIds.value = new Set()
 })
 
-function playSelected() {
-    console.info(`[search] play selected: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToQueue() {
-    console.info(`[search] add selected to queue: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToPlaylist() {
-    console.info(`[search] add selected to playlist: ${selectedCount.value} tracks`)
-}
+/* 多选批量：加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与收藏页 / 最近页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks: trackResults,
+    selectedIds,
+    logTag: '[search]',
+})
 
 /* ==================== 交互 ==================== */
 
@@ -605,326 +603,6 @@ function artistStats(a: Artist): string {
     display: flex;
     align-items: center;
     gap: 12px;
-}
-
-
-
-
-
-
-
-
-/* ==================== 歌曲 Tab：表格 ==================== */
-
-.track-table {
-    display: flex;
-    flex-direction: column;
-}
-
-.track-head,
-.track-row {
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 72px 88px 72px 84px;
-    align-items: center;
-    gap: 12px;
-    padding: 0 12px;
-}
-
-/* 表头：小号灰字 + 底部细线（对齐原版表头） */
-.track-head {
-    height: 40px;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.track-row {
-    height: 64px;
-    border-radius: 10px;
-    cursor: pointer;
-    transition: background-color 0.15s;
-}
-
-.track-row:hover {
-    background: rgba(255, 255, 255, 0.06);
-}
-
-.col-index {
-    position: relative;
-    display: flex;
-    align-items: center;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
-    font-variant-numeric: tabular-nums;
-}
-
-.col-actions {
-    display: flex;
-    justify-content: flex-end;
-}
-
-/* ==================== 行尾操作区（复刻 homeTrackList：收藏 + 红圈更多） ==================== */
-
-.track-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s;
-}
-
-.track-row:hover .track-actions,
-.track-actions:focus-within {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.track-action-fav,
-.track-action-more {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-    transition: color 0.15s, background-color 0.15s, transform 0.12s;
-}
-
-.track-action-fav :deep(svg),
-.track-action-more :deep(svg) {
-    width: 16px;
-    height: 16px;
-}
-
-.track-action-fav:hover {
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.track-action-fav:active,
-.track-action-more:active {
-    transform: scale(0.92);
-}
-
-/* 已收藏：品牌红实心 */
-.track-action-fav.is-fav {
-    color: var(--ds-accent-red);
-}
-
-.track-action-fav.is-fav:hover {
-    color: var(--ds-accent-red-bright);
-}
-
-/* 更多：白色图标（透明底，无 hover 效果） */
-.track-action-more {
-    width: 26px;
-    height: 26px;
-    color: #fff;
-}
-
-/* ==================== 批量选择模式 ==================== */
-
-/* 选择模式列模板：圆圈/全选 + 歌曲 + 专辑 + 收藏 + 时长 + 大小 + 格式（无行尾操作列） */
-.track-head.is-select-mode,
-.track-row.is-select-mode {
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 48px 72px 88px 72px;
-}
-
-/* 选择圆圈（对齐原版截图：行首空心圆，选中红底白勾） */
-.select-circle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    border: 1.5px solid rgba(255, 255, 255, 0.4);
-    border-radius: 999px;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    transition: border-color 0.15s, background-color 0.15s;
-}
-
-.select-circle:hover {
-    border-color: rgba(255, 255, 255, 0.75);
-}
-
-.select-circle.is-selected {
-    border-color: var(--ds-accent-red);
-    background: var(--ds-accent-red);
-}
-
-.select-circle :deep(svg) {
-    width: 10px;
-    height: 10px;
-}
-
-/* 全选表头：圆圈 + 「全部 N 首」文字 */
-.track-head .select-circle {
-    vertical-align: middle;
-}
-
-.track-head.is-select-mode .col-song {
-    color: rgba(255, 255, 255, 0.6);
-}
-
-/* 批量模式收藏列（常显 ♥） */
-.col-fav {
-    display: flex;
-    justify-content: center;
-}
-
-.fav-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-    transition: color 0.15s, transform 0.12s;
-}
-
-.fav-button :deep(svg) {
-    width: 16px;
-    height: 16px;
-}
-
-.fav-button:hover {
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.fav-button:active {
-    transform: scale(0.92);
-}
-
-.fav-button.is-fav {
-    color: var(--ds-accent-red);
-}
-
-.fav-button.is-fav:hover {
-    color: var(--ds-accent-red-bright);
-}
-
-.col-song {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 12px;
-}
-
-.song-cover {
-    position: relative;
-    display: flex;
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.07);
-}
-
-.song-cover img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.song-cover-fallback {
-    display: inline-flex;
-    font-size: 18px;
-    color: rgba(255, 255, 255, 0.35);
-}
-
-.song-cover-fallback :deep(svg) {
-    width: 18px;
-    height: 18px;
-}
-
-.song-meta {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.song-title {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 14px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.92);
-}
-
-.song-artists {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.5);
-}
-
-.col-album,
-.col-duration,
-.col-size,
-.col-format {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-    font-variant-numeric: tabular-nums;
-}
-
-.col-fav {
-    display: flex;
-    justify-content: center;
-}
-
-.fav-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-    transition: color 0.15s, transform 0.12s;
-}
-
-.fav-button :deep(svg) {
-    width: 16px;
-    height: 16px;
-}
-
-.fav-button:hover {
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.fav-button:active {
-    transform: scale(0.92);
-}
-
-.fav-button.is-fav {
-    color: var(--ds-accent-red);
-}
-
-.fav-button.is-fav:hover {
-    color: var(--ds-accent-red-bright);
 }
 
 /* ==================== 专辑/歌单/歌手 Tab：网格卡片 ==================== */
@@ -1174,36 +852,6 @@ function artistStats(a: Artist): string {
 
 .sk-line {
     height: 12px;
-}
-
-.sk-lines {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 10px;
-}
-
-/* 表格行骨架：序号条 + 封面方 + 行列条 */
-.track-row--skeleton {
-    cursor: default;
-}
-
-.sk-index {
-    width: 24px;
-    height: 14px;
-}
-
-.sk-song-cover {
-    width: 40px;
-    height: 40px;
-    border-radius: 6px;
-}
-
-.sk-cover {
-    width: 18px;
-    height: 18px;
-    border-radius: 6px;
 }
 
 /* 网格卡骨架：方形封面 + 标题/副信息两条 */

@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
- * 歌曲表格（公共组件）—— 搜索页「歌曲」tab 与收藏页共用。
+ * 歌曲表格（公共组件）—— 搜索页「歌曲」tab / 收藏页 / 音乐库 / 各详情页共用。
+ *
+ * 表头列统一为：序号 / 歌曲 / 专辑 / 收藏 / 时长 / 大小 / 格式 / 操作
+ * - 收藏列常显（所有页面一致），行内 ♥ 切换收藏态
+ * - 末列（操作）宽 26px，**仅**放一个「更多」按钮，无其它内容
  *
  * 能力：
- * - 普通模式：编号 hover 播放、行尾「收藏 + 更多菜单」、右键菜单事件
- * - 批量模式：表头全选圈 + 行选择圈、常显收藏列、表头「全部 N 首」
+ * - 普通模式：序号位 hover 播放、行尾「更多菜单」、右键菜单事件
+ * - 批量模式：表头全选圈 + 行选择圈、表头「全部 N 首」（列结构不变，仅首两列内容变化）
  * - 骨架屏 / 空态；封面自动加载（走 fetchCoverUrl 缓存）
  * - **虚拟滚动**：表格区内部滚动，仅渲染可视窗口内的行（行高固定 64px，上下各 overscan 6 行）；
  *   选中状态存于 guid 集合，滚动不影响多选
@@ -41,8 +45,6 @@ const props = withDefaults(
         /** 批量模式表头「全部 N 首」的数量 */
         total?: number | null
         favoriteMode?: 'toggle' | 'unfavorite'
-        /** 普通模式也常显「收藏」列（原版音乐库表头：收藏列常驻） */
-        showFavoriteColumn?: boolean
         emptyText?: string
         skeletonCount?: number
         /** 还有下一页（触底加载；false 时不发 load-more） */
@@ -55,6 +57,13 @@ const props = withDefaults(
          * / 换专辑 / 换搜索词等「整列表替换」场景由页面把它拼进这个 key。
          */
         resetKey?: string | number
+        /**
+         * 专辑列渲染为纯文本：专辑详情页传 true（自身就是该专辑，专辑名无需再可点跳转，
+         * 且去掉 hover 可点视觉反馈）；其它页不传，专辑名仍可点击跳专辑详情。
+         */
+        hideAlbumLink?: boolean
+        /** 行「更多」菜单需排除的项 key（如专辑详情页排除 viewAlbum），由 buildTrackMenuItems 统一过滤 */
+        menuExcludeKeys?: string[]
     }>(),
     {
         loading: false,
@@ -62,12 +71,13 @@ const props = withDefaults(
         selectedIds: () => new Set<string>(),
         total: null,
         favoriteMode: 'toggle',
-        showFavoriteColumn: false,
         emptyText: '暂无内容',
         skeletonCount: 10,
         hasMore: false,
         loadingMore: false,
         resetKey: '',
+        hideAlbumLink: false,
+        menuExcludeKeys: () => [],
     },
 )
 
@@ -123,12 +133,10 @@ function onIndexPlay(track: Track) {
 /* ==================== 横向滚动最小宽度 ====================
  * 各列 min-width 之和（含 gap 与左右 padding）：窗口比它窄时表格横向滚动；
  * 窗口足够宽时仍由 minmax() 弹性列铺满，不出现多余滚动条。
- * 取值挂在 Scrollbar 的 view 层（wrap 的直接内容），由它撑开横向可滚动区。 */
-const tableMinWidth = computed(() => {
-    if (props.selectionMode) return '704px' // 48+160+120+48+72+88+72 + 6×12 + 24
-    if (props.showFavoriteColumn) return '776px' // 48+160+120+48+72+88+72+60 + 7×12 + 24
-    return '740px' // 48+160+120+72+88+72+84 + 6×12 + 24
-})
+ * 取值挂在 Scrollbar 的 view 层（wrap 的直接内容），由它撑开横向可滚动区。
+ * 数值必须与下方 .track-head / .track-row 的 grid-template-columns 严格对应，
+ * 否则会在窗口比实际内容宽时也强行出现横向滚动。 */
+const tableMinWidth = '622px' // 24+120+120+32+60+66+66+26 + 7×12 + 24
 
 /* ==================== 虚拟滚动 ==================== */
 
@@ -157,6 +165,36 @@ onMounted(() => {
 onBeforeUnmount(() => {
     ro?.disconnect()
     ro = null
+})
+
+/* ==================== 表格区 hover 控制滑块可见性 ====================
+ * 横向（外层）与纵向（内层）滑块统一由「鼠标是否在表格区域内」驱动：
+ * 进入表格（含表头与行）立即显示，离开即隐藏。隐藏留 100ms 延迟，
+ * 避免光标在容器边缘抖动时滑块闪烁；滑块本身也在容器内，移到滑块上不会触发离开。 */
+const tableHovered = ref(false)
+let hoverTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 鼠标进入表格区域：立即显示滑块，并取消待隐藏的定时器 */
+function onTableEnter() {
+    if (hoverTimer) {
+        clearTimeout(hoverTimer)
+        hoverTimer = null
+    }
+    tableHovered.value = true
+}
+
+/** 鼠标离开表格区域：延迟 100ms 再隐藏（避免边缘抖动导致闪烁） */
+function onTableLeave() {
+    if (hoverTimer) clearTimeout(hoverTimer)
+    hoverTimer = setTimeout(() => {
+        tableHovered.value = false
+        hoverTimer = null
+    }, 100)
+}
+
+onBeforeUnmount(() => {
+    if (hoverTimer) clearTimeout(hoverTimer)
+    hoverTimer = null
 })
 
 function onBodyScroll(payload: { scrollTop: number }) {
@@ -242,7 +280,7 @@ async function loadPlaylists() {
 }
 
 function menuItemsFor(track: Track): DropdownItem[] {
-    return buildTrackMenuItems(track, playlistList.value)
+    return buildTrackMenuItems(track, playlistList.value, props.menuExcludeKeys)
 }
 
 const rowMenuRef = ref<InstanceType<typeof DropdownMenu> | null>(null)
@@ -320,48 +358,41 @@ function fmtFormat(t: Track): string {
 </script>
 
 <template>
-    <div class="track-table">
+    <div class="track-table" @mouseenter="onTableEnter" @mouseleave="onTableLeave">
         <!-- 外层：横向滚动容器（表头与行内容同处一个水平滚动区 → 横向滚动天然同步）。
              纵向仍由内层 Scrollbar 承担（虚拟滚动逻辑不变），内层 wrap 无横向溢出，
-             横向滚轮/触控板手势会冒泡到本层。 -->
-        <Scrollbar class="track-table-x" :view-style="{ height: '100%', minWidth: tableMinWidth }">
+             横向滚轮/触控板手势会冒泡到本层。
+             forceVisible：横向 / 纵向滑块统一跟随「鼠标是否在表格区域内」——
+             hover 到表格就显示、离开就隐藏（tableHovered 由最外层容器的 mouseenter/leave 维护）。 -->
+        <Scrollbar class="track-table-x" :force-visible="tableHovered"
+            :view-style="{ height: '100%', minWidth: tableMinWidth }">
             <div class="track-inner">
-                <div class="track-head"
-                    :class="{ 'is-select-mode': selectionMode, 'has-fav-col': !selectionMode && showFavoriteColumn }">
-                    <template v-if="selectionMode">
-                        <span class="col-index">
-                            <button type="button" class="select-circle" :class="{ 'is-selected': allSelected }"
-                                :aria-label="allSelected ? '取消全选' : '全选'" tabindex="-1"
-                                @click.stop="emit('toggle-select-all')">
-                                <svg v-if="allSelected" viewBox="0 0 24 24" width="10" height="10" fill="none"
-                                    stroke="currentColor" stroke-width="3" stroke-linecap="round"
-                                    stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M4 12.5l5 5L20 6.5" />
-                                </svg>
-                            </button>
-                        </span>
-                        <span class="col-song">全部 {{ total ?? 0 }} 首</span>
-                        <span class="col-album">专辑</span>
-                        <span class="col-fav">收藏</span>
-                        <span class="col-duration">时长</span>
-                        <span class="col-size">大小</span>
-                        <span class="col-format">格式</span>
-                    </template>
-                    <template v-else>
-                        <span class="col-index">#</span>
-                        <span class="col-song">歌曲</span>
-                        <span class="col-album">专辑</span>
-                        <span v-if="showFavoriteColumn" class="col-fav">收藏</span>
-                        <span class="col-duration">时长</span>
-                        <span class="col-size">大小</span>
-                        <span class="col-format">格式</span>
-                        <span class="col-actions"></span>
-                    </template>
+                <!-- 表头：列结构固定为 序号 / 歌曲 / 专辑 / 收藏 / 时长 / 大小 / 格式 / 操作 -->
+                <div class="track-head" :class="{ 'is-select-mode': selectionMode }">
+                    <span class="col-index">
+                        <button v-if="selectionMode" type="button" class="select-circle"
+                            :class="{ 'is-selected': allSelected }" :aria-label="allSelected ? '取消全选' : '全选'"
+                            tabindex="-1" @click.stop="emit('toggle-select-all')">
+                            <svg v-if="allSelected" viewBox="0 0 24 24" width="10" height="10" fill="none"
+                                stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
+                                aria-hidden="true">
+                                <path d="M4 12.5l5 5L20 6.5" />
+                            </svg>
+                        </button>
+                        <template v-else>#</template>
+                    </span>
+                    <span class="col-song">{{ selectionMode ? `全部 ${total ?? 0} 首` : '歌曲' }}</span>
+                    <span class="col-album">专辑</span>
+                    <span class="col-fav">收藏</span>
+                    <span class="col-duration">时长</span>
+                    <span class="col-size">大小</span>
+                    <span class="col-format">格式</span>
+                    <span class="col-actions"></span>
                 </div>
 
                 <!-- 表格体：内部纵向滚动 + 虚拟窗口渲染 -->
-                <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll" @click="onBodyClick"
-                    @contextmenu.prevent="onBodyContextMenu">
+                <Scrollbar ref="scrollbarRef" class="track-body" :force-visible="tableHovered" @scroll="onBodyScroll"
+                    @click="onBodyClick" @contextmenu.prevent="onBodyContextMenu">
                     <template v-if="loading">
                         <div v-for="i in skeletonCount" :key="`sk-${i}`" class="track-row track-row--skeleton"
                             aria-hidden="true">
@@ -374,6 +405,7 @@ function fmtFormat(t: Track): string {
                                 </span>
                             </span>
                             <span class="sk sk-line skeleton-shimmer" style="width: 68%"></span>
+                            <span class="col-fav"><span class="sk sk-fav skeleton-shimmer"></span></span>
                             <span class="sk sk-line skeleton-shimmer" style="width: 55%"></span>
                             <span class="sk sk-line skeleton-shimmer" style="width: 62%"></span>
                             <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
@@ -386,7 +418,6 @@ function fmtFormat(t: Track): string {
                             :data-guid="item.track.guid" :style="{ transform: `translateY(${item.top}px)` }">
                             <div class="track-row ds-play-host" :class="{
                                 'is-select-mode': selectionMode,
-                                'has-fav-col': !selectionMode && showFavoriteColumn,
                                 'is-selected': selectionMode && selectedIds.has(item.track.guid),
                                 'is-playing': isPlaying(item.track),
                             }">
@@ -447,12 +478,14 @@ function fmtFormat(t: Track): string {
                                         </span>
                                     </span>
                                 </span>
-                                <!-- 专辑名：有名字时可点跳该曲目所属专辑详情（@click.stop 不触发行播放），无名则为占位 -->
-                                <span v-if="item.track.album && item.track.album.name" class="col-album col-link"
-                                    role="button" tabindex="-1" @click.stop="openAlbum(item.track.album.guid)">{{
-                                        item.track.album.name }}</span>
+                                <!-- 专辑名：有名字且未禁用跳转时可点跳该曲目所属专辑详情（@click.stop 不触发行播放）；
+                                     专辑详情页传 hideAlbumLink 时渲染为纯文本（无 hover 可点反馈），无名则为占位 -->
+                                <span v-if="item.track.album && item.track.album.name && !hideAlbumLink"
+                                    class="col-album col-link" role="button" tabindex="-1"
+                                    @click.stop="openAlbum(item.track.album.guid)">{{ item.track.album.name }}</span>
                                 <span v-else class="col-album">{{ item.track.album?.name || '-' }}</span>
-                                <span v-if="selectionMode || showFavoriteColumn" class="col-fav">
+                                <!-- 收藏列常显：♥ 切换收藏态（收藏页为「取消收藏」，由 favoriteMode 决定） -->
+                                <span class="col-fav">
                                     <button type="button" class="fav-button"
                                         :class="{ 'is-fav': item.track.isFavorite }"
                                         :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
@@ -463,16 +496,9 @@ function fmtFormat(t: Track): string {
                                 <span class="col-duration">{{ fmtDuration(item.track.duration) }}</span>
                                 <span class="col-size">{{ fmtSize(item.track) }}</span>
                                 <span class="col-format">{{ fmtFormat(item.track) }}</span>
+                                <!-- 操作列（26px）：仅一个「更多」按钮，命令式菜单（全表单例，避免每行一个菜单组件） -->
                                 <span v-if="!selectionMode" class="col-actions">
                                     <span class="track-actions" @click.stop>
-                                        <button type="button" class="track-action-fav" v-if="!showFavoriteColumn"
-                                            :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
-                                            :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
-                                            tabindex="-1" @click.stop="onFavClick(item.track)">
-                                            <span
-                                                v-html="favoriteMode === 'unfavorite' ? Unfavorite : item.track.isFavorite ? Favorite : Unfavorite"></span>
-                                        </button>
-                                        <!-- 更多：命令式菜单（全表单例，避免每行一个菜单组件） -->
                                         <span class="track-action-more" role="button" aria-label="更多操作" tabindex="-1"
                                             @click.stop="openRowMenu($event, item.track)" v-html="More"></span>
                                     </span>
@@ -515,6 +541,12 @@ function fmtFormat(t: Track): string {
     min-height: 0;
 }
 
+/* 横向滑块改为 hover 显示后，wrap 底部保留 10px 留白：滑块（高 8px + bottom 2px）落在
+   留白里，不压住最后一行，也不会被裁切 */
+.track-table-x :deep(.fnm-scrollbar__wrap) {
+    padding-bottom: 10px;
+}
+
 /* 水平内容层：表头 + 行内容同处其中 → 横向滚动天然同步；
    高度撑满 wrap，内层纵向虚拟滚动才有确定的视口高度（minWidth 由 view-style 传入） */
 .track-inner {
@@ -526,22 +558,12 @@ function fmtFormat(t: Track): string {
 .track-head,
 .track-row {
     display: grid;
-    /* 固定列给 min-width，歌曲/专辑列用 minmax 弹性伸展（宽窗口吸收剩余空间，窄窗口不塌陷） */
-    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 72px 88px 72px 84px;
+    /* 统一 8 列：序号 / 歌曲 / 专辑 / 收藏 / 时长 / 大小 / 格式 / 操作；
+       列宽与 tableMinWidth 严格对应；歌曲/专辑列用 minmax 弹性伸展（宽窗口吸收剩余空间，窄窗口不塌陷） */
+    grid-template-columns: 24px minmax(120px, 2fr) minmax(120px, 1.4fr) 32px 60px 66px 66px 26px;
     align-items: center;
     gap: 12px;
     padding: 0 12px;
-}
-
-.track-head.is-select-mode,
-.track-row.is-select-mode {
-    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 48px 72px 88px 72px;
-}
-
-/* 普通模式 + 常显收藏列（含行尾操作列） */
-.track-head.has-fav-col,
-.track-row.has-fav-col {
-    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 48px 72px 88px 72px 60px;
 }
 
 .track-head {
@@ -759,12 +781,11 @@ function fmtFormat(t: Track): string {
     justify-content: flex-end;
 }
 
-/* ==================== 行尾操作区（收藏 + 更多） ==================== */
+/* ==================== 行尾操作区（仅「更多」） ==================== */
 
 .track-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.15s;
@@ -778,50 +799,27 @@ function fmtFormat(t: Track): string {
     pointer-events: auto;
 }
 
-.track-action-fav,
 .track-action-more {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     border: 0;
     border-radius: 999px;
     background: transparent;
+    color: #fff;
     cursor: pointer;
     transition: color 0.15s, background-color 0.15s, transform 0.12s;
 }
 
-/* 收藏钮：未收藏 = 跟随当前位置字体色；已收藏 = 主题色（见 .is-fav） */
-.track-action-fav {
-    color: inherit;
-}
-
-.track-action-fav :deep(svg),
 .track-action-more :deep(svg) {
     width: 16px;
     height: 16px;
 }
 
-.track-action-fav:active,
 .track-action-more:active {
     transform: scale(0.92);
-}
-
-/* 已收藏：主题色实心 */
-.track-action-fav.is-fav {
-    color: var(--ds-accent-red);
-}
-
-.track-action-fav.is-fav:hover {
-    color: var(--ds-accent-red-bright);
-}
-
-/* 更多：白色图标（透明底） */
-.track-action-more {
-    width: 26px;
-    height: 26px;
-    color: #fff;
 }
 
 /* ==================== 批量选择模式 ==================== */
@@ -915,6 +913,13 @@ function fmtFormat(t: Track): string {
 .sk-index {
     width: 24px;
     height: 14px;
+}
+
+/* 收藏列骨架（圆形 ♥ 占位） */
+.sk-fav {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
 }
 
 .sk-song-cover {

@@ -59,6 +59,8 @@ import AlbumCard from '../../components/albumCard.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album } from '../../api/models'
 import { SCROLL_THRESHOLD, usePagedList } from '../../utils/paging'
+import { playFirstPageAlbum } from '../../utils/playAll'
+import { usePlayerStore } from '../../stores/player'
 
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
 
@@ -245,12 +247,20 @@ watch([sortKey, cols], () => {
 
 /* ==================== 交互（详情页后续接入） ==================== */
 
+const player = usePlayerStore()
+
 function openAlbum(album: Album) {
     void router.push({ name: 'home-albums-detail', params: { albumId: album.guid } })
 }
 
+/**
+ * 专辑卡封面播放钮：先把播放模式显式切到顺序（不继承用户上次的随机/单曲模式），
+ * 再取该专辑「第一页」曲目整表入队播放（与首页专辑卡快捷播放同一规则，
+ * 见 utils/playAll：卡片类入口只取第一页，不再全量分页拉取）。
+ */
 function playAlbum(album: Album) {
-    console.info(`[albums] play album: ${album.name} (${album.guid})`)
+    player.setPlayMode('order')
+    void playFirstPageAlbum(album.guid)
 }
 </script>
 
@@ -261,6 +271,11 @@ function playAlbum(album: Album) {
     height: 100%;
     flex-direction: column;
     overflow: hidden;
+
+    * {
+        user-select: none;
+        -webkit-user-select: none;
+    }
 }
 
 .albums-content {

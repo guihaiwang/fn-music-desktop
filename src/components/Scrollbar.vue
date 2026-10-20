@@ -19,6 +19,8 @@
  *   - 默认：滚动时出现，停止滚动约 0.7s 后淡出；拖动滑块期间持续可见。
  *     悬停不显示——窄侧边栏（如应用侧栏）里静止的滑块会被误认为一条"竖线"
  *   - <Scrollbar always> ：常显（内容可滚动时）
+ *   - <Scrollbar :force-visible="x"> ：由外部响应式状态强制显示/隐藏滑块
+ *     （如 trackTable：hover 表格区域时显示，离开则隐藏；不传则行为不变）
  *   - 想要滑块完全不压住内容：给 wrap 预留留白即可，滑块只落在留白里，例如
  *       .my-list :deep(.fnm-scrollbar__wrap) { padding-right: 10px }
  *   - 需要彻底隐藏滑块的场景（如侧边栏收起，内容很窄）：在父级覆盖
@@ -59,6 +61,8 @@ const props = withDefaults(
     native?: boolean
     /** true 时滑块常显；false（默认）为滚动时短暂显示 / 拖动时显示 */
     always?: boolean
+    /** 外部强制显示滑块（响应式）：true 显示、false 交回默认逻辑（不传则行为不变） */
+    forceVisible?: boolean
     /** 内容层（view）使用的标签名 */
     tag?: string
     /** 透传到 wrap 层的 class / style */
@@ -68,7 +72,7 @@ const props = withDefaults(
     viewClass?: string | unknown[]
     viewStyle?: string | CSSProperties
   }>(),
-  { native: false, always: false, tag: "div" },
+  { native: false, always: false, forceVisible: false, tag: "div" },
 )
 
 const emit = defineEmits<{
@@ -309,8 +313,13 @@ defineExpose({
 </script>
 
 <template>
-  <div class="fnm-scrollbar"
-    :class="{ 'is-native': native, 'is-always': always, 'is-dragging': dragging, 'is-scrolling': scrolling }">
+  <div class="fnm-scrollbar" :class="{
+    'is-native': native,
+    'is-always': always,
+    'is-forced': forceVisible,
+    'is-dragging': dragging,
+    'is-scrolling': scrolling,
+  }">
     <div ref="wrapRef" class="fnm-scrollbar__wrap" :class="wrapClass" :style="[sizeStyle, wrapStyle]"
       @scroll="handleScroll">
       <component :is="tag" ref="viewRef" class="fnm-scrollbar__view" :class="viewClass" :style="viewStyle">
@@ -384,11 +393,12 @@ defineExpose({
   transition: opacity 0.25s ease, width 0.15s ease;
 }
 
-/* 显示时机：滚动中 / 常显 / 拖动中（拖动时指针可能离开容器，需保持可见）。
-   刻意不做「悬停容器即显示」：窄侧边栏里静止的滑块会被当成一条莫名的竖线；
-   对齐 macOS 原生滚动条——滚动时出现，停止后淡出 */
+/* 显示时机：滚动中 / 常显 / 外部强制 / 拖动中（拖动时指针可能离开容器，需保持可见）。
+   默认不做「悬停容器即显示」：窄侧边栏里静止的滑块会被当成一条莫名的竖线；
+   需要该行为的场景（如 trackTable）由外层传 forceVisible，用响应式状态驱动 */
 .fnm-scrollbar.is-scrolling .fnm-scrollbar__bar,
 .fnm-scrollbar.is-always .fnm-scrollbar__bar,
+.fnm-scrollbar.is-forced .fnm-scrollbar__bar,
 .fnm-scrollbar.is-dragging .fnm-scrollbar__bar {
   opacity: 1;
   pointer-events: auto;

@@ -38,10 +38,13 @@
                             <span v-html="ListIcon" class="pill-icon"></span>
                             <span>加入播放列表</span>
                         </button>
-                        <button type="button" class="ds-pill ds-pill--lg" @click="addSelectedToPlaylist">
-                            <span v-html="LibraryIcon" class="pill-icon"></span>
-                            <span>添加到歌单</span>
-                        </button>
+                        <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                            @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                            <button type="button" class="ds-pill ds-pill--lg">
+                                <span v-html="LibraryIcon" class="pill-icon"></span>
+                                <span>添加到歌单</span>
+                            </button>
+                        </DropdownMenu>
                         <button type="button" class="ds-pill ds-pill--lg" @click="exitSelectionMode">
                             <span>完成</span>
                         </button>
@@ -53,14 +56,15 @@
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
                 :selected-ids="selectedIds" :total="trackTotal ?? album?.trackCount ?? tracks.length"
                 :has-more="hasMore" :loading-more="loadingMore" :reset-key="`${albumId}|${sortField}|${sortOrder}`"
-                :show-favorite-column="true" empty-text="该专辑暂无歌曲" @play="playTrack" @toggle-favorite="toggleFavorite"
+                empty-text="该专辑暂无歌曲" :hide-album-link="true"
+                :menu-exclude-keys="['viewAlbum']" @play="playTrack" @toggle-favorite="toggleFavorite"
                 @toggle-select="toggleSelect" @load-more="loadMore" @toggle-select-all="toggleSelectAll"
                 @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
         </div>
 
-        <!-- 行右键菜单 -->
+        <!-- 行右键菜单（专辑详情页：排除「查看专辑」——自身即该专辑） -->
         <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
-            @close="closeTrackMenu" @action="onTrackContextAction" />
+            :exclude-keys="['viewAlbum']" @close="closeTrackMenu" @action="onTrackContextAction" />
     </div>
 </template>
 
@@ -81,6 +85,7 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album, Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 
@@ -100,7 +105,7 @@ const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="no
 /* ==================== 排序（服务端 sort 参数：原版 AlbumTrack = trackNumber / title） ==================== */
 
 /** 须在首次请求前定义（loadTracks 的 fetchPage 读它） */
-const sortField = ref<'trackNumber' | 'title'>('trackNumber')
+const sortField = ref<'trackNo' | 'title'>('trackNo')
 const sortOrder = ref<'asc' | 'desc'>('asc')
 
 const player = usePlayerStore()
@@ -164,9 +169,9 @@ const metaText = computed(() => {
 
 const sortMenuItems = computed<DropdownItem[]>(() => [
     {
-        key: 'field:trackNumber',
+        key: 'field:trackNo',
         label: '按序号',
-        icon: sortField.value === 'trackNumber' ? CheckIcon : CheckIconGhost,
+        icon: sortField.value === 'trackNo' ? CheckIcon : CheckIconGhost,
     },
     { key: 'field:title', label: '按标题', icon: sortField.value === 'title' ? CheckIcon : CheckIconGhost },
     { key: 'sort-divider', label: '', divider: true },
@@ -177,7 +182,7 @@ const sortMenuItems = computed<DropdownItem[]>(() => [
 /** 排序变化 → 以新 sort 参数重查第一页 */
 function onSortSelect(item: DropdownItem) {
     if (item.key.startsWith('field:')) {
-        const field = item.key.slice(6) as 'trackNumber' | 'title'
+        const field = item.key.slice(6) as 'trackNo' | 'title'
         if (field === sortField.value) return
         sortField.value = field
     } else if (item.key.startsWith('order:')) {
@@ -202,7 +207,6 @@ const selectedIds = ref(new Set<string>())
 const allSelected = computed(
     () => tracks.value.length > 0 && tracks.value.every((t) => selectedIds.value.has(t.guid)),
 )
-const selectedCount = computed(() => selectedIds.value.size)
 
 function enterSelectionMode() {
     selectionMode.value = true
@@ -225,17 +229,12 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
-function playSelected() {
-    console.info(`[album-detail] play selected: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToQueue() {
-    console.info(`[album-detail] add selected to queue: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToPlaylist() {
-    console.info(`[album-detail] add selected to playlist: ${selectedCount.value} tracks`)
-}
+/* 多选批量：加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与收藏页 / 最近页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks,
+    selectedIds,
+    logTag: '[album-detail]',
+})
 
 const ctxMenu = ref({ open: false, x: 0, y: 0, track: null as Track | null })
 

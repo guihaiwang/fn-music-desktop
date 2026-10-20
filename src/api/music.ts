@@ -216,8 +216,12 @@ export const genreApi = {
     return apiRequest("POST", R.genre.create, req)
   },
 
-  /** GET /genre/list —— 流派分页；sort 字段：name / trackCount */
-  list(req: PagedRequest): Promise<PagedResponse<Genre>> {
+  /**
+   * GET /genre/list —— 流派分页。
+   * 服务端排序 sort 字段（序列化为 "field,order"）：name（风格名）/ trackCount（歌曲数）。
+   * 切换排序必须以新 sort 重查第一页（分页 + 本地排序会跨页乱序）。
+   */
+  list(req: { page: number; size: number; sort?: SortParam }): Promise<PagedResponse<Genre>> {
     return apiRequest("GET", R.genre.list, undefined, { query: pagedQuery(req) })
   },
 

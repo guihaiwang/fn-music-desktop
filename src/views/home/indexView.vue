@@ -375,14 +375,14 @@ function onTrackMenu(payload: { action: string; track: Track }) {
     console.info(`[home] track menu action: ${payload.action}`, payload.track)
 }
 
+/** 专辑卡主体点击：跳该专辑详情页（HomeMediaScroller 的 open 载荷是 HomeMediaItem，id = 专辑 guid） */
 function onAlbumOpen(item: HomeMediaItem) {
-    // 原版跳 /albums?albumId=xxx&from=home（导航另行接入，本次仅接线播放）
-    console.info(`[home] open album: ${item.title} (${item.id})`)
+    void router.push({ name: "home-albums-detail", params: { albumId: item.id } })
 }
 
+/** 歌单卡主体点击：跳该歌单页（HomeMediaScroller 的 open 载荷是 HomeMediaItem，id = 歌单 guid） */
 function onPlaylistOpen(item: HomeMediaItem) {
-    // 原版跳 /playlists/$playlistId（导航另行接入，本次仅接线播放）
-    console.info(`[home] open playlist: ${item.title} (${item.id})`)
+    void router.push({ name: "home-playlists", params: { playlistId: item.id } })
 }
 </script>
 

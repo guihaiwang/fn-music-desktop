@@ -71,7 +71,7 @@
 
             <!-- 曲目表格（公共组件；收藏页语义：收藏按钮=取消收藏） -->
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                :showFavoriteColumn="true" :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite"
+                :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite"
                 :has-more="hasMore" :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`"
                 empty-text="暂无收藏，去歌曲列表添加吧" @play="playTrack" @unfavorite="onUnfavorite" @toggle-select="toggleSelect"
                 @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
@@ -94,7 +94,7 @@
  * - 排序：按收藏日期 createdAt / 按歌曲名 title（服务端 sort），切换后重查第一页
  */
 import { computed, ref } from 'vue'
-import { favoriteTrackApi, getCachedPlaylists, playlistList } from '../../api/music'
+import { favoriteTrackApi } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
 import DropdownMenu from '../../components/DropdownMenu.vue'
@@ -102,8 +102,8 @@ import TrackContextMenu from '../../components/trackContextMenu.vue'
 import TrackTable from '../../components/trackTable.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
-import { addTracksToPlaylist, buildPlaylistChildren, handleTrackMenuAction } from '../../utils/trackMenu'
-import { openPlaylistDialog } from '../../utils/playlistDialog'
+import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 import type { Track } from '../../api/models'
@@ -254,8 +254,6 @@ const allSelected = computed(
     () => tracks.value.length > 0 && tracks.value.every((t) => selectedIds.value.has(t.guid)),
 )
 
-const selectedCount = computed(() => selectedIds.value.size)
-
 function enterSelectionMode() {
     selectionMode.value = true
     selectedIds.value = new Set()
@@ -277,48 +275,12 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
-/** 当前选中的曲目（按列表顺序，供批量操作复用） */
-function selectedTracks(): Track[] {
-    const ids = selectedIds.value
-    return tracks.value.filter((t) => ids.has(t.guid))
-}
-
-function playSelected() {
-    console.info(`[favorites] play selected: ${selectedCount.value} tracks`)
-}
-
-/** 多选「加入播放列表」：批量追加到当前播放队列末尾（store 内一次性 push，只持久化/提示一次） */
-function addSelectedToQueue() {
-    const list = selectedTracks()
-    if (!list.length) return
-    player.addManyToQueue(list)
-    message.success('已加入播放列表')
-}
-
-/* 「添加到歌单」子菜单：复用右键/更多菜单的同一数据源与同一子项构建逻辑 */
-const multiPlaylistItems = computed<DropdownItem[]>(() => buildPlaylistChildren(playlistList.value))
-
-/** 打开歌单子菜单前刷新歌单列表（命中缓存则同步就绪，新建/删除后自动更新） */
-async function loadPlaylists() {
-    try {
-        await getCachedPlaylists()
-    } catch (e) {
-        console.error('[favorites] load playlists failed:', e)
-    }
-}
-
-/** 多选「添加到歌单」：新建歌单走公共弹窗入口；选中歌单则把选中曲目批量加入 */
-function onMultiPlaylistSelect(item: DropdownItem) {
-    if (item.key === 'createPlaylist') {
-        openPlaylistDialog()
-        return
-    }
-    if (item.key.startsWith('pl:')) {
-        const ids = selectedTracks().map((t) => t.guid)
-        if (!ids.length) return
-        void addTracksToPlaylist(item.key.slice(3), item.label, ids)
-    }
-}
+/* 多选批量：加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与最近页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks,
+    selectedIds,
+    logTag: '[favorites]',
+})
 
 /* ==================== 更多菜单 / 右键菜单 ==================== */
 
@@ -494,329 +456,6 @@ function playTrack(track: Track) {
     gap: 12px;
 }
 
-
-
-
-
-
-
-
-/* ==================== 表格 ==================== */
-
-.track-table {
-    display: flex;
-    flex-direction: column;
-}
-
-.track-head,
-.track-row {
-    display: grid;
-    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 72px 88px 72px 84px;
-    align-items: center;
-    gap: 12px;
-    padding: 0 12px;
-}
-
-.track-head.is-select-mode,
-.track-row.is-select-mode {
-    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 48px 72px 88px 72px;
-}
-
-.track-head {
-    height: 40px;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.track-head.is-select-mode .col-song {
-    color: rgba(255, 255, 255, 0.6);
-}
-
-.track-row {
-    height: 64px;
-    border-radius: 10px;
-    cursor: pointer;
-    transition: background-color 0.15s;
-}
-
-.track-row:hover {
-    background: rgba(255, 255, 255, 0.06);
-}
-
-.track-row--skeleton {
-    cursor: default;
-}
-
-.col-index {
-    position: relative;
-    display: flex;
-    align-items: center;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.45);
-    font-variant-numeric: tabular-nums;
-}
-
-.col-song {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 12px;
-}
-
-.song-cover {
-    display: flex;
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.07);
-}
-
-.song-cover img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.song-cover-fallback {
-    display: inline-flex;
-    font-size: 18px;
-    color: rgba(255, 255, 255, 0.35);
-}
-
-.song-cover-fallback :deep(svg) {
-    width: 18px;
-    height: 18px;
-}
-
-.song-meta {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.song-title {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 14px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.92);
-}
-
-.song-artists {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.5);
-}
-
-.col-album,
-.col-duration,
-.col-size,
-.col-format {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-    font-variant-numeric: tabular-nums;
-}
-
-.col-actions {
-    display: flex;
-    justify-content: flex-end;
-}
-
-/* ==================== 行尾操作区（收藏 + 红圈更多） ==================== */
-
-.track-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s;
-}
-
-.track-row:hover .track-actions,
-.track-actions:focus-within {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.track-action-fav,
-.track-action-more {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-    transition: color 0.15s, background-color 0.15s, transform 0.12s;
-}
-
-.track-action-fav :deep(svg),
-.track-action-more :deep(svg) {
-    width: 16px;
-    height: 16px;
-}
-
-.track-action-fav:hover {
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.track-action-fav:active,
-.track-action-more:active {
-    transform: scale(0.92);
-}
-
-/* 已收藏：品牌红实心 */
-.track-action-fav.is-fav {
-    color: var(--ds-accent-red);
-}
-
-.track-action-fav.is-fav:hover {
-    color: var(--ds-accent-red-bright);
-}
-
-/* 更多：白色图标（透明底，无 hover 效果） */
-.track-action-more {
-    width: 26px;
-    height: 26px;
-    color: #fff;
-}
-
-/* ==================== 批量选择模式 ==================== */
-
-.select-circle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    padding: 0;
-    border: 1.5px solid rgba(255, 255, 255, 0.4);
-    border-radius: 999px;
-    background: transparent;
-    color: #fff;
-    cursor: pointer;
-    transition: border-color 0.15s, background-color 0.15s;
-}
-
-.select-circle:hover {
-    border-color: rgba(255, 255, 255, 0.75);
-}
-
-.select-circle.is-selected {
-    border-color: var(--ds-accent-red);
-    background: var(--ds-accent-red);
-}
-
-.select-circle :deep(svg) {
-    width: 10px;
-    height: 10px;
-}
-
-/* 批量模式收藏列（常显 ♥） */
-.col-fav {
-    display: flex;
-    justify-content: center;
-}
-
-.fav-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-    transition: color 0.15s, transform 0.12s;
-}
-
-.fav-button :deep(svg) {
-    width: 16px;
-    height: 16px;
-}
-
-.fav-button:hover {
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.fav-button:active {
-    transform: scale(0.92);
-}
-
-.fav-button.is-fav {
-    color: var(--ds-accent-red);
-}
-
-.fav-button.is-fav:hover {
-    color: var(--ds-accent-red-bright);
-}
-
-/* ==================== 骨架屏 ==================== */
-
-.sk {
-    display: block;
-    flex-shrink: 0;
-    border-radius: 8px;
-}
-
-.sk-line {
-    height: 12px;
-}
-
-.sk-lines {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.sk-index {
-    width: 24px;
-    height: 14px;
-}
-
-.sk-song-cover {
-    width: 40px;
-    height: 40px;
-    border-radius: 6px;
-}
-
-.sk-cover {
-    width: 18px;
-    height: 18px;
-    border-radius: 6px;
-}
-
-.block-empty {
-    display: flex;
-    min-height: 180px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
-}
 </style>
 
 <style>

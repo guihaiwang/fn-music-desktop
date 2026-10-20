@@ -52,9 +52,20 @@ export function buildPlaylistChildren(playlists: Playlist[]): DropdownItem[] {
   ]
 }
 
-/** 曲目菜单项（对齐原版：播放/下一首播放/加入播放列表 ｜ 收藏/添加到歌单 ｜ 查看专辑/查看歌手 ｜ 歌曲信息） */
-export function buildTrackMenuItems(track: Track, playlists: Playlist[]): DropdownItem[] {
-  return [
+/**
+ * 曲目菜单项（对齐原版：播放/下一首播放/加入播放列表 ｜ 收藏/添加到歌单 ｜ 查看专辑/查看歌手 ｜ 歌曲信息）
+ *
+ * @param excludeKeys 可选：需要排除的菜单项 key（如专辑详情页排除自身对应的 viewAlbum）。
+ *        过滤统一在本函数内完成，调用方无需各自处理；过滤后会自动清理分割线边界
+ *        （菜单开头/结尾的孤立分割线、连续两条分割线），保证弹层观感完整。
+ *        不传时菜单项与顺序与既有行为完全一致。
+ */
+export function buildTrackMenuItems(
+  track: Track,
+  playlists: Playlist[],
+  excludeKeys?: string[],
+): DropdownItem[] {
+  const items: DropdownItem[] = [
     { key: "play", label: "播放", icon: Play },
     { key: "playNext", label: "下一首播放", icon: LeftDown },
     { key: "addToQueue", label: "加入播放列表", icon: List },
@@ -69,6 +80,34 @@ export function buildTrackMenuItems(track: Track, playlists: Playlist[]): Dropdo
     buildArtistMenuItem(track),
     { key: "info", label: "歌曲信息", icon: Info, divider: true },
   ]
+  if (!excludeKeys?.length) return items
+  return normalizeMenuDividers(items.filter((i) => !excludeKeys.includes(i.key)))
+}
+
+/**
+ * 清理菜单分割线边界（排除菜单项后调用）：
+ * DropdownMenu 的 `divider: true` 表示「在**该项之上**画分割线」，纯分割线项则是 label 为空的项。
+ * - 纯分割线：位于菜单开头、或紧跟上一条分割线（连续两条）→ 丢弃；结尾的孤立分割线也丢弃
+ * - 普通项：自带分割线但位于菜单开头、或紧跟一条纯分割线 → 去掉该 divider 标记，避免孤立/连续
+ */
+function normalizeMenuDividers(items: DropdownItem[]): DropdownItem[] {
+  const isPureDivider = (i?: DropdownItem): boolean => !!i && i.divider === true && !i.label
+  const out: DropdownItem[] = []
+  for (const item of items) {
+    if (isPureDivider(item)) {
+      if (!out.length || isPureDivider(out[out.length - 1])) continue
+      out.push(item)
+      continue
+    }
+    if (item.divider && (!out.length || isPureDivider(out[out.length - 1]))) {
+      out.push({ ...item, divider: false })
+      continue
+    }
+    out.push(item)
+  }
+  // 结尾若是孤立分割线则丢弃
+  while (out.length && isPureDivider(out[out.length - 1])) out.pop()
+  return out
 }
 
 /**

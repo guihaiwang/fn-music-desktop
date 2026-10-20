@@ -27,8 +27,14 @@ type FetchTrackPage = (page: number, size: number) => Promise<PagedResponse<Trac
  * @param key 在途去重键（如 favorites / recent / album:<guid>）
  * @param errorText 请求失败时的提示文案
  * @param fetchPage 该目标的分页取数函数
+ * @param randomStart true 时以随机首曲播放（对齐收藏页随机播放；false 从第 1 首起）
  */
-async function playFirstPage(key: string, errorText: string, fetchPage: FetchTrackPage): Promise<void> {
+async function playFirstPage(
+  key: string,
+  errorText: string,
+  fetchPage: FetchTrackPage,
+  randomStart = false,
+): Promise<void> {
   if (inFlight.has(key)) return
   inFlight.add(key)
   try {
@@ -38,7 +44,8 @@ async function playFirstPage(key: string, errorText: string, fetchPage: FetchTra
       message.info("暂无可播放的歌曲")
       return
     }
-    void usePlayerStore().playAll(tracks)
+    const start = randomStart ? Math.floor(Math.random() * tracks.length) : 0
+    void usePlayerStore().playAll(tracks, start)
   } catch (e) {
     message.error(e instanceof ApiError ? e.message : errorText)
   } finally {
@@ -67,5 +74,15 @@ export function playFirstPageAlbum(albumGUID: string): Promise<void> {
 export function playFirstPagePlaylist(playlistGUID: string): Promise<void> {
   return playFirstPage(`playlist:${playlistGUID}`, "播放歌单失败", (page, size) =>
     trackApi.playlistDetailList({ playlistGUID, page, size }),
+  )
+}
+
+/** 侧边栏歌单右键「随机播放」：只取该歌单曲目第一页，并以随机首曲播放（对齐收藏页随机） */
+export function playFirstPagePlaylistShuffle(playlistGUID: string): Promise<void> {
+  return playFirstPage(
+    `playlist-shuffle:${playlistGUID}`,
+    "播放歌单失败",
+    (page, size) => trackApi.playlistDetailList({ playlistGUID, page, size }),
+    true,
   )
 }

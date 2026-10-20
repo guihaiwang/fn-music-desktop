@@ -28,10 +28,13 @@
                                     <span v-html="ListIcon" class="pill-icon"></span>
                                     <span>加入播放列表</span>
                                 </button>
-                                <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
-                                    <span v-html="LibraryIcon" class="pill-icon"></span>
-                                    <span>添加到歌单</span>
-                                </button>
+                                <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                                    @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                                    <button type="button" class="ds-pill">
+                                        <span v-html="LibraryIcon" class="pill-icon"></span>
+                                        <span>添加到歌单</span>
+                                    </button>
+                                </DropdownMenu>
                             </div>
                             <button type="button" class="ds-pill" @click="exitSelectionMode">
                                 <span>完成</span>
@@ -55,7 +58,7 @@
 
             <!-- 曲目表格（公共组件） -->
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                :showFavoriteColumn="true" :selected-ids="selectedIds" :total="recentTotal ?? tracks.length"
+                :selected-ids="selectedIds" :total="recentTotal ?? tracks.length"
                 :has-more="hasMore" :loading-more="loadingMore" reset-key="recent" empty-text="暂无播放记录" @play="playTrack"
                 @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @load-more="loadMore"
                 @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
@@ -80,10 +83,12 @@ import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
 import TrackTable from '../../components/trackTable.vue'
 import TrackContextMenu from '../../components/trackContextMenu.vue'
+import DropdownMenu from '../../components/DropdownMenu.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
+import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 
@@ -152,19 +157,12 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
-const selectedCount = computed(() => selectedIds.value.size)
-
-function playSelected() {
-    console.info(`[recent] play selected: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToQueue() {
-    console.info(`[recent] add selected to queue: ${selectedCount.value} tracks`)
-}
-
-function addSelectedToPlaylist() {
-    console.info(`[recent] add selected to playlist: ${selectedCount.value} tracks`)
-}
+/* 多选批量：加入播放列表 + 添加到歌单（歌单子菜单 / 新建歌单）—— 与收藏页共用同一实现 */
+const { playSelected, addSelectedToQueue, multiPlaylistItems, loadPlaylists, onMultiPlaylistSelect } = useBatchTrackActions({
+    tracks,
+    selectedIds,
+    logTag: '[recent]',
+})
 
 /* ==================== 菜单动作 ==================== */
 
