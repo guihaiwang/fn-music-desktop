@@ -1,14 +1,30 @@
 <script setup lang="ts">
 import { platform } from '@tauri-apps/plugin-os'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { listen } from '@tauri-apps/api/event'
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useTaskPollStore } from './stores/taskPoll'
 
+// 实例化任务列表轮询 store：注册 task-list-update 事件监听 + 按登录态联动启停 Rust 端轮询
+useTaskPollStore()
+
+const router = useRouter()
 const currentPlatform = ref('')
 const isMaximized = ref(false)
 const appWindow = ref()
 
 
 onMounted(async () => {
+  // 托盘「设置」菜单 → 跳转设置页（事件由 Rust 侧 tray 的 on_menu_event 发出）
+  try {
+    await listen('open_setting', () => {
+      void router.push({ name: 'home-settings' })
+    })
+  } catch (error) {
+    console.error('[tray] 注册 open_setting 监听失败:', error)
+  }
+
   try {
     appWindow.value = getCurrentWindow()
     isMaximized.value = await appWindow.value.isMaximized()

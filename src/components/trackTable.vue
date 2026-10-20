@@ -86,7 +86,9 @@ const allSelected = computed(
     () => props.tracks.length > 0 && props.tracks.every((t) => props.selectedIds.has(t.guid)),
 )
 
-/* ==================== 播放状态（与首页曲目行同一套逻辑：当前行等化条 + 序号位暂停/继续） ==================== */
+/* ==================== 播放状态（与首页曲目行同一套逻辑） ====================
+   播放中行：封面槽位两态——默认等化条动画，行 hover 换成暂停图标（点击暂停/继续）；
+   序号位 hover 的播放钮对当前曲目亦为暂停/继续（图标随播放态切换），无常显暂停钮。 */
 
 const player = usePlayerStore()
 
@@ -370,19 +372,13 @@ function fmtFormat(t: Track): string {
                                     </svg>
                                 </button>
                             </template>
-                            <template v-else-if="isPlaying(item.track)">
-                                <!-- 播放中行：序号位常显暂停/继续钮（保持 hover 观感；暂停后回到编号态） -->
-                                <button type="button"
-                                    class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md is-playing"
-                                    aria-label="暂停" tabindex="-1" @click.stop="onIndexPlay(item.track)">
-                                    <span v-html="PauseIcon"></span>
-                                </button>
-                            </template>
                             <template v-else>
                                 <span class="index-num">{{ String(item.index + 1).padStart(2, '0') }}</span>
+                                <!-- 序号位 hover 播放钮：播放中行的当前曲目点击为暂停/继续（图标随之切换，无常显暂停钮） -->
                                 <button type="button" class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md"
-                                    aria-label="播放" tabindex="-1" @click.stop="emit('play', item.track)">
-                                    <span v-html="Play"></span>
+                                    :aria-label="isPlaying(item.track) ? '暂停' : '播放'" tabindex="-1"
+                                    @click.stop="onIndexPlay(item.track)">
+                                    <span v-html="isPlaying(item.track) ? PauseIcon : Play"></span>
                                 </button>
                             </template>
                         </span>
@@ -391,10 +387,15 @@ function fmtFormat(t: Track): string {
                                 <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt=""
                                     draggable="false" />
                                 <span v-else class="song-cover-fallback" v-html="DefaultSongIcon"></span>
-                                <!-- 播放中行封面叠加等化条（动画；暂停后本行恢复默认样式，不显示） -->
+                                <!-- 播放中：封面槽位两态——默认等化条动画，行 hover 换成暂停图标 -->
                                 <span v-if="isPlaying(item.track)" class="song-cover-playing" aria-hidden="true">
                                     <span></span><span></span><span></span>
                                 </span>
+                                <button v-if="isPlaying(item.track)" type="button"
+                                    class="song-cover-pause ds-play-btn ds-play-btn--mask ds-play-btn--md"
+                                    aria-label="暂停" tabindex="-1" @click.stop="player.toggle()">
+                                    <span v-html="PauseIcon"></span>
+                                </button>
                             </span>
                             <span class="song-meta">
                                 <span class="song-title">{{ item.track.title }}</span>
@@ -543,12 +544,11 @@ function fmtFormat(t: Track): string {
     visibility: hidden;
 }
 
-/* 播放中行：序号位播放钮常显（暂停/继续），不随 hover 淡入淡出 */
-.index-play.is-playing {
-    opacity: 1;
-}
+/* 播放中行：序号位 hover 播放钮图标切为暂停（点击=暂停/继续），无常显暂停钮 */
 
-/* ==================== 当前播放行：封面等化条（与首页曲目行同一套观感） ==================== */
+/* ==================== 当前播放行：封面等化条（与首页曲目行同一套观感） ====================
+   播放中行在封面叠加三根跳动条；行 hover 时让位给同槽位的暂停图标
+   （`.song-cover-pause`，遮罩式按钮默认 opacity:0，宿主 hover 时才显现）。 */
 .song-cover-playing {
     position: absolute;
     inset: 0;
@@ -560,6 +560,16 @@ function fmtFormat(t: Track): string {
     background: rgba(0, 0, 0, 0.35);
     pointer-events: none;
     transition: opacity 0.15s;
+}
+
+/* 封面暂停钮（同槽位第二态）：盖在等化条之上 */
+.song-cover-pause {
+    z-index: 2;
+}
+
+/* 行 hover：等化条让位，同槽位换成暂停图标 */
+.track-row:hover .song-cover-playing {
+    display: none;
 }
 
 .song-cover-playing span {

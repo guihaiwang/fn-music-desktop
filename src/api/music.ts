@@ -776,6 +776,17 @@ export function invalidatePlaylistCache(): void {
   playlistListLoaded = false
 }
 
+/**
+ * 直接写入全局歌单数据源（写入者成为数据源的刷新者）。
+ * 首页 loadPlaylists() 请求到歌单列表后调用：写入后标记为「已加载」，
+ * 侧边栏 / 「添加到歌单」子菜单 / 歌单页等消费者读到的即为本次结果，
+ * 保证全局缓存与首页展示一致（首页展示的是该列表的前 N 项）。
+ */
+export function setPlaylistList(list: Playlist[]): void {
+  playlistList.value = list
+  playlistListLoaded = true
+}
+
 /** GET /track/stream?guid= —— 音频流 */
 export function buildTrackStreamUrl(guid: string, apiBase = "/music/api/v1"): string {
   return `${apiBase}${R.track.stream}?guid=${encodeURIComponent(guid)}`

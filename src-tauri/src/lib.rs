@@ -1,5 +1,5 @@
 use tauri::{
-    Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
     image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -19,6 +19,8 @@ pub mod player;
 pub mod power;
 /// FN Connect 中继准入 cookie（mode=relay）的探测、缓存与自动写入
 pub mod relay;
+/// 服务器任务列表（/task/list）每 10s 轮询，结果推给前端（骨架，响应结构待确认）
+pub mod task_poll;
 
 /// 浏览器 UA 伪装（fn Connect 入口/nginx 对无 UA 客户端可能拒绝）
 pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0";
@@ -47,6 +49,8 @@ pub fn run() {
         .setup(|app| {
             // 音频引擎（symphonia + rodio）：初始化失败不中断启动，命令层会报错
             app.manage(player::PlayerHost(std::sync::Mutex::new(None)));
+            // 任务列表轮询宿主（保存当前轮询任务的取消信号）
+            app.manage(task_poll::TaskPollHost::default());
             if let Err(e) = player::init(app.handle()) {
                 eprintln!("[player] 音频引擎初始化失败: {e}");
             }
@@ -58,16 +62,6 @@ pub fn run() {
                 .center()
                 .min_inner_size(860.0, 580.0)
                 .inner_size(1080.0, 700.0);
-
-            // let win_builder = if cfg!(target_os = "windows") {
-            //     win_builder.decorations(false)
-            // } else if cfg!(target_os = "macos") {
-            //     win_builder
-            //         .hidden_title(true)
-            //         .title_bar_style(tauri::TitleBarStyle::Overlay)
-            // } else {
-            //     win_builder
-            // };
 
             // Windows
             #[cfg(target_os = "windows")]
@@ -107,15 +101,26 @@ pub fn run() {
             main_window.open_devtools();
 
             let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&quit_i])?;
+            let setting = MenuItem::with_id(app, "setting", "设置", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&setting, &quit_i])?;
 
             let _tray = TrayIconBuilder::new()
                 .menu(&menu)
                 .icon(Image::from_path("icons/32x32.png")?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "退出" => {
+                    "quit" => {
                         app.exit(0);
+                    }
+                    "setting" => {
+                        // 托盘菜单可能在窗口被隐藏/最小化时点击：先把主窗口唤回前台，
+                        // 再让前端跳到设置页（前端监听 open_setting → router.push home-settings）
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                        let _ = app.emit("open_setting", ());
                     }
                     _ => {}
                 })
@@ -155,7 +160,9 @@ pub fn run() {
             player::player_stop,
             player::player_seek,
             player::player_set_volume,
-            player::player_status
+            player::player_status,
+            task_poll::task_watch_start,
+            task_poll::task_watch_stop
         ])
         .run(tauri::generate_context!())
         .expect("运行tauri应用失败");

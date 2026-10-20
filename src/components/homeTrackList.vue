@@ -6,9 +6,8 @@
  *   → 窄 1 列、中 2 列、宽 3 列，宽屏最多 3 列）
  * - 行：封面 40px（无封面用 defaultSong.svg 音符占位）+ 标题/歌手 + 时长
  * - hover：封面中央浮现播放钮（遮罩 + 白色三角，原版观感）
- * - 播放中（guid 匹配且 player.playing）：该行保持高亮 + 封面等化条动画，行尾操作区常显
- *   且带常显的暂停/继续钮（保持 hover 观感）；暂停后该行恢复默认样式，hover 才显示播放钮
- *   （当前曲目 hover 显示的是「继续播放」，点击续播而不从头重播）
+ * - 播放中（guid 匹配且 player.playing）：该行保持高亮；封面槽位两态切换——
+ *   鼠标不在该行显示等化条动画，hover 时换成暂停图标（点击暂停/继续）；暂停后整行恢复默认样式
  * - 行尾操作区 = 收藏心形（真切换，乐观更新 + toast）+ 红圆「更多」DropdownMenu
  *   （菜单配置复用 utils/trackMenu 公共能力：播放/下一首播放/加入播放列表/收藏/
  *    添加到歌单（子菜单）/查看专辑/查看歌手（多歌手子菜单）/歌曲信息）
@@ -162,10 +161,15 @@ function onRowMenuSelect(item: DropdownItem) {
         <span v-else class="track-cover track-cover--empty" aria-hidden="true">
           <span v-html="DefaultSongIcon" class="track-cover-fallback"></span>
         </span>
-        <!-- 播放中：封面等化条动画（暂停后本行恢复默认样式，不再显示） -->
+        <!-- 播放中：封面槽位两态——默认等化条动画（暂停后本行恢复默认样式） -->
         <span v-if="isPlaying(t)" class="track-cover-playing" aria-hidden="true">
           <span></span><span></span><span></span>
         </span>
+        <!-- 播放中：同一槽位 hover 换成暂停图标（点击暂停/继续） -->
+        <button v-if="isPlaying(t)" type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md"
+          aria-label="暂停" tabindex="-1" @click.stop="player.toggle()">
+          <span v-html="PauseIcon"></span>
+        </button>
         <!-- 非播放中：hover 封面浮现播放钮（当前曲目暂停后 hover 即「继续播放」） -->
         <button v-else type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md"
           :aria-label="isCurrent(t) ? '继续播放' : '播放'" tabindex="-1" @click.stop="onTogglePlay(t)">
@@ -179,11 +183,6 @@ function onRowMenuSelect(item: DropdownItem) {
 
       <!-- hover 行尾操作区（原版 actionNode：收藏 + 更多）；播放中该区常显（保持 hover 观感） -->
       <span class="track-actions" @click.stop>
-        <!-- 播放中：暂停/继续钮常显（与 trackTable 序号位暂停钮同语义） -->
-        <button v-if="isPlaying(t)" type="button" class="track-action-toggle" aria-label="暂停" tabindex="-1"
-          @click.stop="onTogglePlay(t)">
-          <span v-html="PauseIcon"></span>
-        </button>
         <button type="button" class="track-action-fav" :class="{ 'is-fav': t.isFavorite }"
           :aria-label="t.isFavorite ? '取消收藏' : '收藏'" tabindex="-1" @click.stop="onToggleFavorite(t)">
           <span v-html="t.isFavorite ? FavoriteIcon : UnfavoriteIcon"></span>
@@ -280,8 +279,9 @@ function onRowMenuSelect(item: DropdownItem) {
 }
 
 /* ==================== 正在播放标识（封面等化条） ====================
-   播放中行在封面上叠加三根跳动条；暂停后本行回到默认样式（不显示标识），
-   暂停/继续操作由行尾常显的暂停钮提供，故此处不再让位淡出。 */
+   播放中行在封面上叠加三根跳动条；行 hover 时让位给同槽位的暂停图标
+   （`.track-cover-play`，遮罩式按钮默认 opacity:0，宿主 hover 时才显现）；
+   暂停后本行回到默认样式（不显示标识与暂停钮）。 */
 .track-cover-playing {
   position: absolute;
   inset: 0;
@@ -293,6 +293,11 @@ function onRowMenuSelect(item: DropdownItem) {
   background: rgba(0, 0, 0, 0.35);
   pointer-events: none;
   transition: opacity 0.15s;
+}
+
+/* 行 hover：等化条让位，同槽位换成暂停图标（两态切换） */
+.track-row:hover .track-cover-playing {
+  display: none;
 }
 
 .track-cover-playing span {
@@ -377,7 +382,6 @@ function onRowMenuSelect(item: DropdownItem) {
   pointer-events: auto;
 }
 
-.track-action-toggle,
 .track-action-fav,
 .track-action-more {
   display: inline-flex;
@@ -392,25 +396,11 @@ function onRowMenuSelect(item: DropdownItem) {
   transition: color 0.15s, background-color 0.15s, transform 0.12s;
 }
 
-/* 播放中行的暂停/继续钮：白色图标（与收藏钮、更多钮同尺寸） */
-.track-action-toggle {
-  color: #fff;
-}
-
-.track-action-toggle:hover {
-  background: #ffffff1f;
-}
-
-.track-action-toggle:active {
-  transform: scale(0.92);
-}
-
 /* 收藏钮：未收藏 = 跟随当前位置字体色；已收藏 = 主题色（见 .is-fav） */
 .track-action-fav {
   color: inherit;
 }
 
-.track-action-toggle :deep(svg),
 .track-action-fav :deep(svg) {
   width: 16px;
   height: 16px;

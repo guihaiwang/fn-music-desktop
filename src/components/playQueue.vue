@@ -23,13 +23,23 @@
                 <div v-for="item in windowItems" :key="`${item.track.guid}-${item.index}`" class="pq-row-slot"
                     :style="{ transform: `translateY(${item.top}px)` }">
                     <div class="pq-row" :class="{ 'is-playing': isPlaying(item.index) }" :data-index="item.index"
-                        @click="player.playAt(item.index)"
+                        @click="onRowClick(item.index)"
                         @contextmenu.prevent="openRowMenu($event, item.track, item.index)">
                         <span class="pq-cover">
                             <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt="" draggable="false"
                                 loading="lazy" />
                             <span v-else class="pq-cover-fallback" v-html="DefaultSongIcon"></span>
-                            <span class="pq-cover-play" aria-hidden="true" v-html="PlayIcon"></span>
+                            <!-- 播放中：封面槽位两态——默认等化条，行 hover 换成暂停图标（点击暂停/继续） -->
+                            <span v-if="isPlaying(item.index)" class="pq-cover-playing">
+                                <span class="pq-cover-eq"
+                                    aria-hidden="true"><span></span><span></span><span></span></span>
+                                <button type="button" class="pq-cover-pause" aria-label="暂停" tabindex="-1"
+                                    @click.stop="player.toggle()">
+                                    <span v-html="PauseIcon"></span>
+                                </button>
+                            </span>
+                            <!-- 非播放中：hover 封面浮现播放图标 -->
+                            <span v-else class="pq-cover-play" aria-hidden="true" v-html="PlayIcon"></span>
                         </span>
                         <span class="pq-info">
                             <span class="pq-name" :title="item.track.title">{{ item.track.title }}</span>
@@ -58,7 +68,8 @@
 /**
  * 播放列表抽屉（从右滑出，全局挂在底部播放栏上）：
  * - 头部：标题 + 数量 ｜ 播放模式（顺序/列表循环/单曲循环）/ 清空 / 关闭
- * - 行：封面（当前曲 hover 浮现播放钮）+ 歌名 + 歌手 + 时长；点击切歌
+ * - 行：封面（播放中＝等化条动画，行 hover 换成暂停图标；其它行 hover 浮现播放钮）
+ *   + 歌名 + 歌手 + 时长；点击其它行切歌，点击当前正在播放行＝暂停/继续
  * - 右键菜单：播放 / 添加到收藏 / 添加到歌单（子菜单，走歌单缓存）/ 从播放列表移除
  * - **虚拟滚动**：内部滚动，仅渲染可视窗口内的行（固定行高 56px，上下各 overscan 6 行），
  *   队列上千首也保持顺滑
@@ -72,6 +83,7 @@ import type { DropdownItem } from './DropdownMenu.vue'
 import type { Track } from '../api/models'
 import { toggleTrackFavorite, addTrackToPlaylist, buildPlaylistChildren } from '../utils/trackMenu'
 import { openPlaylistDialog } from '../utils/playlistDialog'
+import { PauseIcon } from '../utils/playerUi'
 
 import PlayIcon from '../assets/iconfont/play.svg?raw'
 import CloseIcon from '../assets/iconfont/close.svg?raw'
@@ -89,6 +101,15 @@ const player = usePlayerStore()
 /** 是否「正在播放」该行：当前队列位置且播放器处于播放态（与曲目列表同一套判断） */
 function isPlaying(index: number): boolean {
     return index === player.index && player.playing
+}
+
+/**
+ * 行点击：当前正在播放行 → 暂停/继续（player.toggle()，不再从头重播）；
+ * 其它行 → 切到该曲目（player.playAt）。
+ */
+function onRowClick(index: number): void {
+    if (index === player.index) void player.toggle()
+    else void player.playAt(index)
 }
 
 /* ==================== 点击抽屉外部关闭 ====================
@@ -492,7 +513,7 @@ function fmtDuration(ms: number): string {
     height: 16px;
 }
 
-/* 当前曲 / hover：封面浮现播放钮 */
+/* 非播放中 / hover：封面浮现播放钮 */
 .pq-cover-play {
     position: absolute;
     inset: 0;
@@ -510,9 +531,84 @@ function fmtDuration(ms: number): string {
     height: 14px;
 }
 
-.pq-row.is-playing .pq-cover-play,
 .pq-row:hover .pq-cover-play {
     opacity: 1;
+}
+
+/* ==================== 播放中：封面槽位两态（等化条 ↔ hover 暂停图标） ==================== */
+.pq-cover-playing {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.4);
+    color: #fff;
+    pointer-events: none;
+}
+
+.pq-cover-eq {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.pq-cover-eq>span {
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--ds-accent-red);
+    animation: pq-cover-eq 0.9s ease-in-out infinite;
+}
+
+.pq-cover-eq>span:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.pq-cover-eq>span:nth-child(3) {
+    animation-delay: 0.3s;
+}
+
+@keyframes pq-cover-eq {
+
+    0%,
+    100% {
+        transform: scaleY(0.35);
+    }
+
+    50% {
+        transform: scaleY(1);
+    }
+}
+
+/* 同槽位第二态：暂停按钮（覆盖等化条，仅行 hover 时显现） */
+.pq-cover-pause {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    padding: 0;
+    border-radius: inherit;
+    background: rgba(0, 0, 0, 0.4);
+    color: #fff;
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.pq-cover-pause :deep(svg) {
+    width: 14px;
+    height: 14px;
+}
+
+/* 行 hover：等化条让位，同槽位换成暂停图标 */
+.pq-row:hover .pq-cover-eq {
+    display: none;
+}
+
+.pq-row:hover .pq-cover-pause {
+    display: inline-flex;
 }
 
 .pq-info {

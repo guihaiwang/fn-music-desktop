@@ -124,7 +124,7 @@ const player = usePlayerStore()
 /* ==================== 数据（分页 + 触底加载） ==================== */
 
 /* 排序状态（fetchPage 依赖，须在其声明前定义） */
-const sortField = ref<'createdAt' | 'title'>('createdAt')
+const sortField = ref<'favoriteAt' | 'title'>('favoriteAt')
 const sortOrder = ref<'asc' | 'desc'>('desc')
 
 const {
@@ -163,7 +163,7 @@ function onHeaderMenuSelect(item: DropdownItem) {
         return
     }
     if (item.key.startsWith('field:')) {
-        const field = item.key.slice(6) as 'createdAt' | 'title'
+        const field = item.key.slice(6) as 'favoriteAt' | 'title'
         if (field !== sortField.value) {
             sortField.value = field
             void loadFavorites()
@@ -182,9 +182,9 @@ function onHeaderMenuSelect(item: DropdownItem) {
 /* 排序：字段（按收藏日期 createdAt / 按歌曲名 title，原版 FavoriteTrack 排序表）+ 方向，当前项打勾 */
 const sortMenuItems = computed<DropdownItem[]>(() => [
     {
-        key: 'field:createdAt',
+        key: 'field:favoriteAt',
         label: '按收藏日期',
-        icon: sortField.value === 'createdAt' ? CheckIcon : CheckIconGhost,
+        icon: sortField.value === 'favoriteAt' ? CheckIcon : CheckIconGhost,
     },
     { key: 'field:title', label: '按歌曲名', icon: sortField.value === 'title' ? CheckIcon : CheckIconGhost },
     { key: 'sort-divider', label: '', divider: true },

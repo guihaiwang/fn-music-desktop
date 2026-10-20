@@ -106,7 +106,7 @@ import HomeTrackList from "../../components/homeTrackList.vue"
 import HomeMediaScroller from "../../components/homeMediaScroller.vue"
 import TrackInfoDialog from "../../components/trackInfoDialog.vue"
 import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
-import { albumApi, playHistoryApi, playlistApi, trackApi } from "../../api/music"
+import { albumApi, playHistoryApi, playlistApi, setPlaylistList, trackApi } from "../../api/music"
 import type { Album, Playlist, Track } from "../../api/models"
 import { usePlayerStore } from "../../stores/player"
 import {
@@ -269,6 +269,10 @@ async function loadPlaylists() {
                 console.error("[home] load playlist track counts failed:", e)
             }
         }
+        // 首页作为歌单数据源的刷新者：把本次请求到的完整列表写入全局缓存
+        // （侧边栏 / 菜单子菜单 / 歌单页读同一份；首页展示其前 N 项，两者同源一致；
+        //  上面补好的 trackCount 就写在 top 的同一批对象上，会一并反映到缓存）
+        setPlaylistList(list)
         playlists.value = top
     } catch (e) {
         console.error("[home] load playlists failed:", e)
