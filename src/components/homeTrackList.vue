@@ -5,15 +5,19 @@
  *   ResizeObserver 驱动；行数 = ceil(itemCount/cols)，grid 列优先填充
  *   → 窄 1 列、中 2 列、宽 3 列，宽屏最多 3 列）
  * - 行：封面 40px（无封面用 defaultSong.svg 音符占位）+ 标题/歌手 + 时长
- * - hover：封面中央浮现播放钮（遮罩 + 白色三角，原版观感）；
- *   行尾操作区 = 收藏心形（真切换，乐观更新 + toast）+ 红圆「更多」DropdownMenu
+ * - hover：封面中央浮现播放钮（遮罩 + 白色三角，原版观感）；正在播放行改为暂停图标，
+ *   点击暂停/继续（player.toggle()）
+ * - 正在播放行封面叠加等化条标识（播放时跳动、暂停时静止）
+ * - 行尾操作区 = 收藏心形（真切换，乐观更新 + toast）+ 红圆「更多」DropdownMenu
  *   （对齐原版菜单：播放/下一首播放/加入播放列表/收藏/添加到歌单/查看专辑/查看歌手/歌曲信息）
- * - 播放类动作暂为占位（待播放器 store 接入），收藏走 favoriteTrackApi 真实切换
+ * - 播放动作由父级接入播放器 store，收藏走 favoriteTrackApi 真实切换
  */
 import { computed, nextTick, ref, watch } from "vue"
 import { fetchCoverUrl, COVER_SIZE, favoriteTrackApi } from "../api/music"
 import { ApiError } from "../api/http"
 import { message } from "./message/message"
+import { usePlayerStore } from "../stores/player"
+import { PauseIcon } from "../utils/playerUi"
 import DropdownMenu from "./DropdownMenu.vue"
 import type { DropdownItem } from "./DropdownMenu.vue"
 import type { Track } from "../api/models"
@@ -36,11 +40,30 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** 行点击 / 播放按钮（待播放器接入后由父级处理） */
+  /** 行点击 / 播放按钮（父级接入播放） */
   play: [track: Track]
   /** 菜单动作（playNext/addToQueue/addToPlaylist/viewAlbum/viewArtist/info） */
   menu: [payload: { action: string; track: Track }]
 }>()
+
+const player = usePlayerStore()
+
+/** 是否正在播放该行（当前播放曲目，pause 时仍视为当前曲目） */
+function isCurrent(t: Track): boolean {
+  return t.guid === player.current?.guid
+}
+
+/**
+ * 封面播放钮点击：正在播放行 → 暂停/继续（player.toggle()，不从头重播）；
+ * 其他行 → 交给父级播放该曲目。
+ */
+function onCoverPlay(t: Track) {
+  if (isCurrent(t)) {
+    void player.toggle()
+    return
+  }
+  onPlay(t)
+}
 
 /* ==================== 封面 blob URL ==================== */
 
@@ -160,10 +183,16 @@ function onRowMenuSelect(item: DropdownItem) {
         <span v-else class="track-cover track-cover--empty" aria-hidden="true">
           <span v-html="DefaultSongIcon" class="track-cover-fallback"></span>
         </span>
-        <!-- hover 封面浮现播放钮（遮罩 + 白色三角；视觉统一走 .ds-play-btn--mask） -->
-        <button type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md" aria-label="播放"
-          tabindex="-1" @click.stop="onPlay(t)">
-          <span v-html="PlayIcon"></span>
+        <!-- 正在播放：封面等化条标识（播放时跳动、暂停时静止；hover 时让位给暂停/播放钮） -->
+        <span v-if="isCurrent(t)" class="track-cover-playing" :class="{ 'is-paused': !player.playing }"
+          aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+        <!-- hover 封面浮现播放钮（遮罩 + 白色三角；正在播放行换暂停图标，点击暂停/继续） -->
+        <button type="button" class="track-cover-play ds-play-btn ds-play-btn--mask ds-play-btn--md"
+          :aria-label="isCurrent(t) ? (player.playing ? '暂停' : '继续播放') : '播放'" tabindex="-1"
+          @click.stop="onCoverPlay(t)">
+          <span v-html="isCurrent(t) ? PauseIcon : PlayIcon"></span>
         </button>
       </span>
       <span class="track-meta">
@@ -224,6 +253,7 @@ function onRowMenuSelect(item: DropdownItem) {
 /* ==================== 封面 + hover 播放钮 ==================== */
 
 .track-cover-wrap {
+  position: relative;
   width: 40px;
   height: 40px;
   flex-shrink: 0;
@@ -259,7 +289,59 @@ function onRowMenuSelect(item: DropdownItem) {
 /* hover 封面浮现播放钮：暗化遮罩 + 白色三角（对齐原版曲目行） */
 /* 播放钮：位置/层级由封面容器决定，视觉统一由 main.css 的 .ds-play-btn--mask 提供 */
 .track-cover-play {
+  z-index: 2;
+}
+
+/* ==================== 正在播放标识（封面等化条） ====================
+   当前播放行在封面上叠加三根跳动条；暂停时动画静止（标识保留，用于指示当前曲目），
+   hover 整行时淡出让位给暂停/播放钮。 */
+.track-cover-playing {
+  position: absolute;
+  inset: 0;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.track-cover-playing span {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--ds-accent-red);
+  animation: track-cover-eq 0.9s ease-in-out infinite;
+}
+
+.track-cover-playing span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.track-cover-playing span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.track-cover-playing.is-paused span {
+  animation-play-state: paused;
+}
+
+.track-row:hover .track-cover-playing {
+  opacity: 0;
+}
+
+@keyframes track-cover-eq {
+
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+
+  50% {
+    transform: scaleY(1);
+  }
 }
 
 .track-meta {

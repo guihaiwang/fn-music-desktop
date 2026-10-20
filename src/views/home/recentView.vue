@@ -85,6 +85,7 @@ import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Track } from '../../api/models'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
 import { usePlayerStore } from '../../stores/player'
+import { playAllRecent } from '../../utils/playAll'
 import { usePagedList } from '../../utils/paging'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -196,12 +197,14 @@ function onTrackContextAction(payload: { action: string; track: Track }) {
     console.info(`[recent] track context action: ${payload.action}`, payload.track)
 }
 
-/* ==================== 播放占位（待播放器 store） ==================== */
+/* ==================== 播放 ==================== */
 
+/** 播放全部：取全量最近播放曲目整表入队（与首页最近播放卡共用同一实现） */
 function playAll() {
-    if (tracks.value.length) void player.playAll(tracks.value)
+    void playAllRecent()
 }
 
+/** 行播放：在当前列表内播放该曲目 */
 function playTrack(track: Track) {
     void player.playTrack(track, tracks.value)
 }

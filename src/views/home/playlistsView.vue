@@ -72,10 +72,9 @@
             <!-- 曲目表格（公共组件；行尾 ♥ 为曲目收藏态切换，与搜索/音乐库同语义） -->
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
                 :selected-ids="selectedIds" :total="trackTotal" :has-more="hasMore" :loading-more="loadingMore"
-                :reset-key="`${playlistId}|${sortField}|${sortOrder}`" empty-text="歌单暂无歌曲"
-                @play="playTrack" @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect"
-                @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
-                @menu-select="onMenuSelect" />
+                :reset-key="`${playlistId}|${sortField}|${sortOrder}`" empty-text="歌单暂无歌曲" @play="playTrack"
+                @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @toggle-select-all="toggleSelectAll"
+                @load-more="loadMore" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
         </div>
 
         <!-- 行右键菜单（独立组件，与「更多」同菜单） -->
@@ -105,6 +104,7 @@ import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMenu'
 import { usePlayerStore } from '../../stores/player'
+import { playAllPlaylist } from '../../utils/playAll'
 import { usePagedList } from '../../utils/paging'
 import type { Playlist, Track } from '../../api/models'
 
@@ -337,12 +337,17 @@ function closeTrackMenu() {
     ctxMenu.value = { ...ctxMenu.value, open: false }
 }
 
-/* ==================== 交互占位（待播放器 store 接入） ==================== */
+/* ==================== 播放 ==================== */
 
+/** 播放全部：按当前排序取该歌单全量曲目整表入队（与首页歌单卡共用同一实现） */
 function playAll() {
-    if (tracks.value.length) void player.playAll(tracks.value)
+    void playAllPlaylist(props.playlistId, {
+        field: sortField.value === 'createdAt' ? 'trackAddedAt' : 'title',
+        order: sortOrder.value,
+    })
 }
 
+/** 行播放：在当前列表内播放该曲目 */
 function playTrack(track: Track) {
     void player.playTrack(track, tracks.value)
 }

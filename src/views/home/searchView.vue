@@ -473,10 +473,11 @@ function addSelectedToPlaylist() {
     console.info(`[search] add selected to playlist: ${selectedCount.value} tracks`)
 }
 
-/* ==================== 交互占位（待播放器 store / 批量模式任务） ==================== */
+/* ==================== 交互 ==================== */
 
+/** 播放全部：把当前已加载的搜索结果整表入队播放 */
 function playAll() {
-    console.info(`[search] play all: ${query.value} (${trackResults.value.length} tracks)`)
+    if (trackResults.value.length) void player.playAll(trackResults.value)
 }
 
 function playTrack(track: Track) {

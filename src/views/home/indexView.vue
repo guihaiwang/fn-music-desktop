@@ -8,11 +8,12 @@
                         <RoamCard label="漫游" :play-pending="roamPending" @play="onPlayRoam" />
                     </div>
                     <div class="entry-cell">
-                        <EntryCard label="收藏" variant="favorites" @open="goFavorites"
-                            @play="onPlayEntry('favorites')" />
+                        <EntryCard label="收藏" variant="favorites" :play-pending="entryPending.favorites"
+                            @open="goFavorites" @play="onPlayEntry('favorites')" />
                     </div>
                     <div class="entry-cell">
-                        <EntryCard label="最近播放" variant="recent" @open="goRecent" @play="onPlayEntry('recent')" />
+                        <EntryCard label="最近播放" variant="recent" :play-pending="entryPending.recent" @open="goRecent"
+                            @play="onPlayEntry('recent')" />
                     </div>
                     <div class="entry-cell">
                         <EntryCard label="最近添加" variant="recentlyAdded" @open="goRecentlyAdded"
@@ -22,7 +23,7 @@
 
                 <section class="block">
                     <h2 class="block-title">最近播放</h2>
-                    <HomeTrackList v-if="recentTracks.length" :tracks="recentTracks" @play="onTrackPlay"
+                    <HomeTrackList v-if="recentTracks.length" :tracks="recentTracks" @play="onRecentPlay"
                         @menu="onTrackMenu" />
                     <div v-else-if="loading.recent" class="track-skeleton" aria-hidden="true">
                         <div v-for="i in 6" :key="i" class="track-skeleton-row">
@@ -38,7 +39,7 @@
                 <section class="block">
                     <h2 class="block-title">最近添加专辑</h2>
                     <HomeMediaScroller v-if="albumItems.length" :items="albumItems" @open="onAlbumOpen"
-                        @play="onMediaPlay(albums, $event)" />
+                        @play="onAlbumPlay" />
                     <div v-else-if="loading.albums" class="media-skeleton" aria-hidden="true">
                         <div v-for="i in 4" :key="i" class="media-skeleton-card">
                             <span class="sk sk-square skeleton-shimmer"></span>
@@ -50,7 +51,7 @@
                 </section>
                 <section class="block">
                     <h2 class="block-title">最近添加歌曲</h2>
-                    <HomeTrackList v-if="addedTracks.length" :tracks="addedTracks" @play="onTrackPlay"
+                    <HomeTrackList v-if="addedTracks.length" :tracks="addedTracks" @play="onAddedPlay"
                         @menu="onTrackMenu" />
                     <div v-else-if="loading.added" class="track-skeleton" aria-hidden="true">
                         <div v-for="i in 6" :key="i" class="track-skeleton-row">
@@ -66,7 +67,7 @@
                 <section class="block">
                     <h2 class="block-title">歌单</h2>
                     <HomeMediaScroller v-if="playlistItems.length" :items="playlistItems" @open="onPlaylistOpen"
-                        @play="onMediaPlay(playlists, $event)" />
+                        @play="onPlaylistPlay" />
                     <div v-else-if="loading.playlists" class="media-skeleton" aria-hidden="true">
                         <div v-for="i in 4" :key="i" class="media-skeleton-card">
                             <span class="sk sk-square skeleton-shimmer"></span>
@@ -104,6 +105,7 @@ import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
 import { albumApi, playHistoryApi, playlistApi, trackApi } from "../../api/music"
 import type { Album, Playlist, Track } from "../../api/models"
 import { usePlayerStore } from "../../stores/player"
+import { playAllAlbum, playAllFavorites, playAllPlaylist, playAllRecent } from "../../utils/playAll"
 import { message } from "../../components/message/message"
 
 const PAGE_SIZE = 12
@@ -141,9 +143,32 @@ async function onPlayRoam() {
 
 type EntryKey = "favorites" | "recent" | "recentlyAdded"
 
-/** 入口卡播放：原版分别播收藏全部/最近播放/最近添加曲目，待播放器接入 */
-function onPlayEntry(_key: EntryKey) {
-    console.info(`[home] play entry ${_key} pending player store`)
+/** 入口卡「播放」在途状态（防重复点击；EntryCard 播放钮据此转圈） */
+const entryPending = reactive<Record<EntryKey, boolean>>({
+    favorites: false,
+    recent: false,
+    recentlyAdded: false,
+})
+
+/**
+ * 入口卡播放：
+ * - 收藏 → 播放该用户收藏的全部歌曲（与收藏页「播放全部」同一实现）
+ * - 最近播放 → 播放最近播放的全部歌曲（与最近页「播放全部」同一实现）
+ * - 最近添加 → 直接播首页已加载的「最近添加歌曲」列表，不再发请求
+ */
+async function onPlayEntry(key: EntryKey) {
+    if (entryPending[key]) return
+    if (key === "recentlyAdded") {
+        if (!addedTracks.value.length) return
+        void player.playAll(addedTracks.value)
+        return
+    }
+    entryPending[key] = true
+    try {
+        await (key === "favorites" ? playAllFavorites() : playAllRecent())
+    } finally {
+        entryPending[key] = false
+    }
 }
 
 /* ==================== 首页数据 ==================== */
@@ -249,10 +274,43 @@ onMounted(() => {
     void loadPlaylists()
 })
 
-/* ==================== 数据区交互（播放类动作待播放器 store 接入） ==================== */
+/* ==================== 数据区交互 ==================== */
 
-function onTrackPlay(track: Track) {
-    console.info(`[home] play track: ${track.title} (${track.guid})`)
+/** 最近播放区块行点击：在该区块列表内播放选中曲目 */
+function onRecentPlay(track: Track) {
+    void player.playTrack(track, recentTracks.value)
+}
+
+/** 最近添加区块行点击：在该区块列表内播放选中曲目 */
+function onAddedPlay(track: Track) {
+    void player.playTrack(track, addedTracks.value)
+}
+
+/** 媒体卡（专辑 / 歌单）播放在途集合：防同一卡片重复点击 */
+const mediaPlayPending = new Set<string>()
+
+/** 专辑卡播放：播放该专辑全部曲目（与专辑详情页「播放全部」同一实现） */
+async function onAlbumPlay(item: HomeMediaItem) {
+    const key = `album:${item.id}`
+    if (mediaPlayPending.has(key)) return
+    mediaPlayPending.add(key)
+    try {
+        await playAllAlbum(item.id)
+    } finally {
+        mediaPlayPending.delete(key)
+    }
+}
+
+/** 歌单卡播放：播放该歌单全部曲目（与歌单页「播放全部」同一实现） */
+async function onPlaylistPlay(item: HomeMediaItem) {
+    const key = `playlist:${item.id}`
+    if (mediaPlayPending.has(key)) return
+    mediaPlayPending.add(key)
+    try {
+        await playAllPlaylist(item.id)
+    } finally {
+        mediaPlayPending.delete(key)
+    }
 }
 
 function onTrackMenu(payload: { action: string; track: Track }) {
@@ -260,17 +318,13 @@ function onTrackMenu(payload: { action: string; track: Track }) {
 }
 
 function onAlbumOpen(item: HomeMediaItem) {
-    // 原版跳 /albums?albumId=xxx&from=home
+    // 原版跳 /albums?albumId=xxx&from=home（导航另行接入，本次仅接线播放）
     console.info(`[home] open album: ${item.title} (${item.id})`)
 }
 
 function onPlaylistOpen(item: HomeMediaItem) {
-    // 原版跳 /playlists/$playlistId
+    // 原版跳 /playlists/$playlistId（导航另行接入，本次仅接线播放）
     console.info(`[home] open playlist: ${item.title} (${item.id})`)
-}
-
-function onMediaPlay(source: (Album | Playlist)[], item: HomeMediaItem) {
-    console.info(`[home] play media: ${item.title}`, source.find((s) => s.guid === item.id))
 }
 </script>
 
@@ -285,7 +339,7 @@ function onMediaPlay(source: (Album | Playlist)[], item: HomeMediaItem) {
     display: flex;
     flex-direction: column;
     gap: 40px;
-    padding: 12px 40px 40px;
+    padding: 12px 28px;
 }
 
 /* 原版 4 卡 grid：grid-cols-4 gap-4 pt-3 */

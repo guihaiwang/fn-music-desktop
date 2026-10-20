@@ -177,6 +177,36 @@ const windowItems = computed(() => {
 /** 虚拟内容总高：全部行高 + 上下留白 */
 const totalHeight = computed(() => player.queue.length * ROW_H + PAD * 2)
 
+/* ==================== 展开时定位当前播放行 ==================== */
+
+/**
+ * 把当前播放行滚动到可视区（居中）：
+ * scrollTop = clamp(index*ROW_H + PAD - (viewportH - ROW_H)/2, 0, 总高 - 可视高)。
+ * 改完内部 scrollTop 变量后再走 Scrollbar 暴露的 setScrollTop 改原生 wrap.scrollTop，
+ * 其 scroll 事件会同步自绘滑块（避免只改内部变量导致滑块与内容不同步）。
+ */
+function scrollCurrentIntoView(): void {
+    const idx = player.index
+    if (idx < 0 || !player.queue.length) return
+    const maxScroll = Math.max(0, totalHeight.value - viewportH.value)
+    const target = idx * ROW_H + PAD - (viewportH.value - ROW_H) / 2
+    const top = Math.max(0, Math.min(target, maxScroll))
+    scrollTop.value = top
+    scrollbarRef.value?.setScrollTop(top)
+}
+
+/* 抽屉展开后容器尺寸才可靠（队列行由 v-if 控制），nextTick 等 DOM 落位再定位 */
+watch(
+    () => props.open,
+    (open) => {
+        if (!open) return
+        void nextTick(() => {
+            refreshViewport()
+            scrollCurrentIntoView()
+        })
+    },
+)
+
 /* ==================== 封面加载 ==================== */
 
 const covers = ref<Record<string, string>>({})
