@@ -15,6 +15,7 @@
  * - 'unfavorite'（收藏页）：列表均为已收藏，图标统一为「取消收藏」（描边心），点击 emit unfavorite
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import Scrollbar from './Scrollbar.vue'
 import DropdownMenu from './DropdownMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
@@ -91,6 +92,17 @@ const allSelected = computed(
    序号位 hover 的播放钮对当前曲目亦为暂停/继续（图标随播放态切换），无常显暂停钮。 */
 
 const player = usePlayerStore()
+const router = useRouter()
+
+/** 专辑名点击：跳该曲目所属专辑详情页（必须 @click.stop，避免冒泡触发行播放） */
+function openAlbum(albumGuid: string) {
+    void router.push({ name: 'home-albums-detail', params: { albumId: albumGuid } })
+}
+
+/** 歌手名点击：跳对应歌手详情页（必须 @click.stop，避免冒泡触发行播放） */
+function openArtist(artistGuid: string) {
+    void router.push({ name: 'home-artists-detail', params: { artistId: artistGuid } })
+}
 
 /** 是否「正在播放」该行：guid 匹配且播放器处于播放态（暂停后本行恢复默认行样式） */
 function isPlaying(track: Track): boolean {
@@ -272,9 +284,12 @@ watch(() => props.tracks, loadCovers, { immediate: true, deep: false })
 
 /* ==================== 格式化 ==================== */
 
-function fmtArtists(artists?: EntityRef[]): string {
-    const names = (artists ?? []).map((a) => a.name).filter(Boolean)
-    return names.length ? names.join(' / ') : '未知歌手'
+/**
+ * 有效歌手（仅有名字的）——逐个渲染用：有 guid 的渲染成可点跳详情，无 guid 的为纯文本。
+ * 过滤规则与旧 fmtArtists 一致（忽略无名歌手）；分隔符与间距保持「 / 」观感。
+ */
+function namedArtists(artists?: EntityRef[]): EntityRef[] {
+    return (artists ?? []).filter((a) => a.name)
 }
 
 function fmtDuration(ms: number): string {
@@ -399,10 +414,25 @@ function fmtFormat(t: Track): string {
                             </span>
                             <span class="song-meta">
                                 <span class="song-title">{{ item.track.title }}</span>
-                                <span class="song-artists">{{ fmtArtists(item.track.artists) }}</span>
+                                <!-- 歌手名逐个渲染：有 guid 的可点跳歌手详情（@click.stop 不触发行播放） -->
+                                <span class="song-artists">
+                                    <template v-if="namedArtists(item.track.artists).length">
+                                        <template v-for="(a, i) in namedArtists(item.track.artists)" :key="a.guid || i">
+                                            <span v-if="i > 0" class="artist-sep"> / </span>
+                                            <span v-if="a.guid" class="artist-link" role="button" tabindex="-1"
+                                                @click.stop="openArtist(a.guid)">{{ a.name }}</span>
+                                            <span v-else>{{ a.name }}</span>
+                                        </template>
+                                    </template>
+                                    <span v-else>未知歌手</span>
+                                </span>
                             </span>
                         </span>
-                        <span class="col-album">{{ item.track.album?.name || '-' }}</span>
+                        <!-- 专辑名：有名字时可点跳该曲目所属专辑详情（@click.stop 不触发行播放），无名则为占位 -->
+                        <span v-if="item.track.album && item.track.album.name" class="col-album col-link" role="button"
+                            tabindex="-1" @click.stop="openAlbum(item.track.album.guid)">{{
+                                item.track.album.name }}</span>
+                        <span v-else class="col-album">{{ item.track.album?.name || '-' }}</span>
                         <span v-if="selectionMode || showFavoriteColumn" class="col-fav">
                             <button type="button" class="fav-button" :class="{ 'is-fav': item.track.isFavorite }"
                                 :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
@@ -660,6 +690,19 @@ function fmtFormat(t: Track): string {
     text-overflow: ellipsis;
     font-size: 12px;
     color: rgba(255, 255, 255, 0.5);
+}
+
+/* 专辑名 / 歌手名可点击（跳详情）：仅 hover 时变亮 + 下划线，克制、与表格风格一致；
+   长名字沿用各自列的省略样式（.col-album / .song-artists 的 nowrap + ellipsis） */
+.col-link,
+.artist-link {
+    cursor: pointer;
+}
+
+.col-link:hover,
+.artist-link:hover {
+    color: rgba(255, 255, 255, 0.92);
+    text-decoration: underline;
 }
 
 .col-album,

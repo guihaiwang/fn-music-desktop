@@ -6,8 +6,8 @@
  * 组件内部构建菜单项（含歌单子菜单，歌单列表走全局缓存），并在打开时刷新缓存。
  *
  * - 内置动作（utils/trackMenu 公共实现）：收藏切换、添加到歌单、下一首播放、加入播放列表、
- *   新建歌单、查看专辑
- * - 其余动作（play / artist:<guid> / info）通过 @action 上抛，由页面接入播放器/路由
+ *   新建歌单、查看专辑、查看歌手、歌曲信息
+ * - 其余动作（play）通过 @action 上抛，由页面接入播放器
  */
 import { computed, watch } from 'vue'
 import ContextMenu from './contextMenu.vue'

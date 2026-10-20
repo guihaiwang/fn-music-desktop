@@ -2,10 +2,12 @@
  * 歌曲菜单（更多按钮 / 右键菜单）共享逻辑：
  * - buildTrackMenuItems：统一构建菜单项（含「添加到歌单」/「查看歌手」子菜单）
  * - handleTrackMenuAction：统一处理菜单动作（收藏切换 / 下一首播放 / 加入播放列表 /
- *   添加到歌单 / 新建歌单 / 查看专辑 均在此实现，保证首页行、表格页、右键菜单行为一致）
+ *   添加到歌单 / 新建歌单 / 查看专辑 / 查看歌手 / 歌曲信息 均在此实现，
+ *   保证首页行、表格页、右键菜单、各详情页行为一致）
  *
  * 多处复用（首页曲目列表、搜索页、收藏页、歌手/专辑/歌单详情页的「更多」按钮与右键菜单）。
  */
+import { reactive } from "vue"
 import type { DropdownItem } from "../components/DropdownMenu.vue"
 import type { Playlist, Track } from "../api/models"
 import { favoriteTrackApi, playlistApi, invalidatePlaylistCache } from "../api/music"
@@ -24,6 +26,22 @@ import Albums from "../assets/iconfont/albums.svg?raw"
 import Artists from "../assets/iconfont/artists.svg?raw"
 import User from "../assets/iconfont/user.svg?raw"
 import Info from "../assets/iconfont/info.svg?raw"
+
+/**
+ * 「歌曲信息」弹窗的全局单例状态：菜单里的 info 动作统一打开它，
+ * 由 HomeView 常驻挂载的唯一 TrackInfoDialog 消费
+ * （避免每个页面各自挂一份弹窗、各自实现一遍 info 分支）。
+ */
+export const trackInfoDialog = reactive<{ open: boolean; track: Track | null }>({
+  open: false,
+  track: null,
+})
+
+/** 打开「歌曲信息」弹窗（菜单 info 动作 / 任何需要展示歌曲信息处调用） */
+export function openTrackInfo(track: Track): void {
+  trackInfoDialog.track = track
+  trackInfoDialog.open = true
+}
 
 /** 「添加到歌单」子菜单项：新建歌单 + 歌单列表（icon 用 page.svg 歌单图标） */
 export function buildPlaylistChildren(playlists: Playlist[]): DropdownItem[] {
@@ -120,8 +138,8 @@ export async function addTrackToPlaylist(guid: string, playlistName: string, tra
 }
 
 /**
- * 统一处理菜单动作：返回 true 表示已内部处理；返回 false 表示需要调用方处理
- * （play / artist:<guid> / info）。
+ * 统一处理菜单动作：返回 true 表示已内部处理；返回 false 表示需要调用方处理（仅 play，
+ * 因为「播放」要按调用方所在列表的上下文播放，无法在公共层决定）。
  *
  * 已内部处理：
  * - favorite：收藏切换
@@ -130,6 +148,8 @@ export async function addTrackToPlaylist(guid: string, playlistName: string, tra
  * - addToQueue：「加入播放列表」= 追加到队列末尾（player.addToQueue）
  * - createPlaylist：打开公共「新建歌单」弹窗（与侧边栏「+」同一入口）
  * - viewAlbum：跳转该曲目所属专辑详情页（track.album.guid）
+ * - artist:<guid>：跳转对应歌手详情页（无 guid 时忽略）
+ * - info：打开公共「歌曲信息」弹窗
  */
 export async function handleTrackMenuAction(item: DropdownItem, track: Track): Promise<boolean> {
   if (item.key === "favorite") {
@@ -161,6 +181,19 @@ export async function handleTrackMenuAction(item: DropdownItem, track: Track): P
       const { default: router } = await import("../router")
       void router.push({ name: "home-albums-detail", params: { albumId: albumGuid } })
     }
+    return true
+  }
+  // 查看歌手：子项 key = artist:<guid>（无 guid 的占位项已在 buildArtistMenuItem 里过滤/禁用）
+  if (item.key.startsWith("artist:")) {
+    const artistGuid = item.key.slice("artist:".length)
+    if (artistGuid) {
+      const { default: router } = await import("../router")
+      void router.push({ name: "home-artists-detail", params: { artistId: artistGuid } })
+    }
+    return true
+  }
+  if (item.key === "info") {
+    openTrackInfo(track)
     return true
   }
   return false

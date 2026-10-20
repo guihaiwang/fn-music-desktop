@@ -79,9 +79,6 @@
                 </section>
             </div>
         </Scrollbar>
-
-        <!-- 歌曲信息弹窗（公共组件；首页行「更多 → 歌曲信息」是它的首个调用方） -->
-        <TrackInfoDialog v-model:open="infoOpen" :guid="infoTrack?.guid ?? ''" :track="infoTrack" />
     </div>
 </template>
 
@@ -104,7 +101,6 @@ import EntryCard from "../../components/entryCard.vue"
 import Scrollbar from "../../components/Scrollbar.vue"
 import HomeTrackList from "../../components/homeTrackList.vue"
 import HomeMediaScroller from "../../components/homeMediaScroller.vue"
-import TrackInfoDialog from "../../components/trackInfoDialog.vue"
 import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
 import { albumApi, playHistoryApi, playlistApi, setPlaylistList, trackApi } from "../../api/music"
 import type { Album, Playlist, Track } from "../../api/models"
@@ -370,30 +366,13 @@ async function onPlaylistPlay(item: HomeMediaItem) {
     }
 }
 
-/** 歌曲信息弹窗状态（首页行「更多 → 歌曲信息」触发；公共组件的首个调用方） */
-const infoOpen = ref(false)
-const infoTrack = ref<Track | null>(null)
-
 /**
- * 首页曲目行「更多」菜单动作（收藏 / 下一首播放 / 加入播放列表 / 添加到歌单 / 新建歌单 /
- * 查看专辑 已由 utils/trackMenu 公共能力内部处理，不会走到这里）：
- * - info → 打开「歌曲信息」公共弹窗
- * - artist:<guid> → 跳转对应歌手详情
- * - 其余动作仅记录日志
+ * 首页曲目行「更多」菜单动作兜底（收藏 / 下一首播放 / 加入播放列表 / 添加到歌单 / 新建歌单 /
+ * 查看专辑 / 查看歌手 / 歌曲信息 已由 utils/trackMenu 公共能力内部处理，不会走到这里）：
+ * 仅记录日志，便于发现未接管的 key。
  */
 function onTrackMenu(payload: { action: string; track: Track }) {
-    const { action, track } = payload
-    if (action === "info") {
-        infoTrack.value = track
-        infoOpen.value = true
-        return
-    }
-    if (action.startsWith("artist:")) {
-        const artistId = action.slice("artist:".length)
-        if (artistId) void router.push({ name: "home-artists-detail", params: { artistId } })
-        return
-    }
-    console.info(`[home] track menu action: ${action}`, track)
+    console.info(`[home] track menu action: ${payload.action}`, payload.track)
 }
 
 function onAlbumOpen(item: HomeMediaItem) {

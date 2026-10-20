@@ -12,7 +12,7 @@
  *   （菜单配置复用 utils/trackMenu 公共能力：播放/下一首播放/加入播放列表/收藏/
  *    添加到歌单（子菜单）/查看专辑/查看歌手（多歌手子菜单）/歌曲信息）
  * - 播放动作由父级接入播放器 store；收藏 / 下一首播放 / 加入播放列表 / 添加到歌单 /
- *   新建歌单 / 查看专辑 由公共能力内部处理，其余动作（artist:<guid> / info）上抛父级
+ *   新建歌单 / 查看专辑 / 查看歌手 / 歌曲信息 由公共能力内部处理，仅 play 上抛父级
  */
 import { computed, nextTick, ref, watch } from "vue"
 import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists, playlistList } from "../api/music"
@@ -37,7 +37,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 行点击 / 播放按钮（父级接入播放） */
   play: [track: Track]
-  /** 菜单动作（收藏/加入歌单已由公共能力内部处理；其余 playNext/addToQueue/viewAlbum/artist:<guid>/info 上抛页面） */
+  /** 菜单动作（除 play 外均已由公共能力内部处理；play 走 emit('play')，未接管 key 兜底上抛） */
   menu: [payload: { action: string; track: Track }]
 }>()
 
@@ -410,7 +410,6 @@ function onRowMenuSelect(item: DropdownItem) {
   transform: scale(0.92);
 }
 
-/* 已收藏：品牌红实心（原版 --ds-accent-red var(--ds-accent-red)） */
 .track-action-fav.is-fav {
   color: var(--ds-accent-red);
 }

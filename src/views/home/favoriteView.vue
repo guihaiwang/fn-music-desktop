@@ -81,9 +81,6 @@
         <!-- 行右键菜单（独立组件，与「更多」同菜单） -->
         <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
             unfavorite-as-action @close="closeTrackMenu" @action="onTrackContextAction" />
-
-        <!-- 歌曲信息弹窗（行「更多 → 歌曲信息」触发，公共组件） -->
-        <TrackInfoDialog v-model:open="infoOpen" :guid="infoTrack?.guid ?? ''" :track="infoTrack" />
     </div>
 </template>
 
@@ -97,14 +94,12 @@
  * - 排序：按收藏日期 createdAt / 按歌曲名 title（服务端 sort），切换后重查第一页
  */
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { favoriteTrackApi, getCachedPlaylists, playlistList } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
 import DropdownMenu from '../../components/DropdownMenu.vue'
 import TrackContextMenu from '../../components/trackContextMenu.vue'
 import TrackTable from '../../components/trackTable.vue'
-import TrackInfoDialog from '../../components/trackInfoDialog.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import { addTracksToPlaylist, buildPlaylistChildren, handleTrackMenuAction } from '../../utils/trackMenu'
@@ -129,7 +124,6 @@ const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" s
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
 const player = usePlayerStore()
-const router = useRouter()
 
 /* ==================== 数据（分页 + 触底加载） ==================== */
 
@@ -328,28 +322,14 @@ function onMultiPlaylistSelect(item: DropdownItem) {
 
 /* ==================== 更多菜单 / 右键菜单 ==================== */
 
-/** 歌曲信息弹窗状态（行「更多 → 歌曲信息」触发） */
-const infoOpen = ref(false)
-const infoTrack = ref<Track | null>(null)
-
 /**
  * 处理公共能力（handleTrackMenuAction）未接管的动作：
- * play → 在当前列表内播放；info → 打开歌曲信息弹窗；artist:<guid> → 跳转歌手详情。
- * 其余（viewArtist 等）仅记录日志。
+ * play → 在当前列表内播放该曲目；其余动作仅记录日志
+ * （查看专辑 / 查看歌手 / 歌曲信息 已由公共能力内部统一处理）。
  */
 function runFallbackAction(action: string, track: Track) {
     if (action === 'play') {
         playTrack(track)
-        return
-    }
-    if (action === 'info') {
-        infoTrack.value = track
-        infoOpen.value = true
-        return
-    }
-    if (action.startsWith('artist:')) {
-        const artistId = action.slice('artist:'.length)
-        if (artistId) void router.push({ name: 'home-artists-detail', params: { artistId } })
         return
     }
     console.info(`[favorites] track menu action: ${action}`, track)
@@ -409,6 +389,11 @@ function playTrack(track: Track) {
     height: 100%;
     flex-direction: column;
     overflow: hidden;
+
+    * {
+        user-select: none;
+        -webkit-user-select: none;
+    }
 }
 
 .fav-content {
