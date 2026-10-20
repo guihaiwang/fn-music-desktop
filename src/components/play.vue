@@ -54,7 +54,8 @@
                 <span class="time">{{ fmtTime(player.position) }}</span>
                 <input class="progress-bar" type="range" min="0" :max="maxPosition" step="0.1"
                     :value="Math.min(player.position, maxPosition)" :disabled="!player.current" aria-label="播放进度"
-                    @input="onSeekInput" @change="onSeekCommit" />
+                    :style="{ '--played': playedPct + '%', '--buffered': bufferedPct + '%' }" @input="onSeekInput"
+                    @change="onSeekCommit" />
                 <span class="time">{{ fmtTime(player.duration) }}</span>
             </div>
         </div>
@@ -70,7 +71,8 @@
                     :aria-label="player.isMuted ? '取消静音' : '静音'" @click="onMuteToggle"
                     v-html="player.isMuted ? MuteIcon : SoundIcon"></span>
                 <input class="volume-bar" type="range" min="0" max="1" step="0.01" :value="player.volume"
-                    @wheel="onWheelHandle" aria-label="音量" @input="onVolumeInput" />
+                    :style="{ '--value': volumePct + '%' }" @wheel="onWheelHandle" aria-label="音量"
+                    @input="onVolumeInput" />
             </span>
         </div>
 
@@ -141,6 +143,25 @@ watch(() => player.current?.guid, () => void loadCover(), { immediate: true })
 /* 进度拖拽：input 更新显示，change 才真正 seek。
    拖动期间通过 store 标志屏蔽引擎的进度回写（引擎还是旧值，会把滑块拽回去） */
 const maxPosition = computed(() => (player.duration > 0 ? player.duration : 1))
+
+/* 进度条三段式的两个百分比（0~100），经 CSS 变量 --played / --buffered 传给渐变背景 */
+/** 已播放百分比 */
+const playedPct = computed(() => {
+    const d = player.duration
+    if (d <= 0) return 0
+    return Math.min(100, Math.max(0, (Math.min(player.position, d) / d) * 100))
+})
+/** 已缓存百分比：不小于已播放、不超总时长（0/未知时该段退化为零长度） */
+const bufferedPct = computed(() => {
+    const d = player.duration
+    if (d <= 0) return 0
+    const played = Math.min(player.position, d)
+    const b = Math.min(Math.max(player.buffered, played), d)
+    return Math.min(100, Math.max(playedPct.value, (b / d) * 100))
+})
+
+/** 音量百分比（0~100），经 CSS 变量 --value 传给音量条渐变背景 */
+const volumePct = computed(() => Math.round(player.volume * 100))
 
 function onSeekInput(e: Event): void {
     player.setUiDragging(true)
@@ -381,11 +402,16 @@ onMounted(() => {
 
         .progress-bar {
             flex: 1;
-            height: 4px;
+            height: 6px;
             margin: 0;
             appearance: none;
             border-radius: 999px;
-            background: rgba(255, 255, 255, 0.16);
+            /* 三段式胶囊（与歌词弹窗一致）：已播放（主题色）→ 已缓存（中灰）→ 底色（深灰）。
+               两个百分比由模板 :style 以 CSS 变量 --played / --buffered 传入（0~100%） */
+            background: linear-gradient(90deg,
+                    var(--ds-accent-red) 0 var(--played, 0%),
+                    #6b6b6b var(--played, 0%) var(--buffered, 0%),
+                    rgba(255, 255, 255, 0.16) var(--buffered, 0%) 100%);
             outline: none;
             cursor: pointer;
         }
@@ -478,7 +504,10 @@ onMounted(() => {
     height: 4px;
     appearance: none;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
+    /* 两段式胶囊（与歌词弹窗一致）：已选音量（主题色）+ 底色；--value 由模板传入（0~100%） */
+    background: linear-gradient(90deg,
+            var(--ds-accent-red) 0 var(--value, 0%),
+            rgba(255, 255, 255, 0.16) var(--value, 0%) 100%);
     outline: none;
     cursor: pointer;
 }

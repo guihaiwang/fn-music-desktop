@@ -6,19 +6,19 @@
  * - 事件：`player-state`（loading/playing/paused/stopped/ended/error）
  *         `player-progress`（约 400ms 一帧，仅播放中）
  */
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core"
+import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 
 /** 传给 Rust 的曲目信息（凭据每次携带，转码/流地址都要用） */
 export interface PlayerLoadTrack {
-  guid: string;
+  guid: string
   /** audioSpec.format（小写扩展名），判定 ape 等冷门格式是否走服务端转码 */
-  format?: string;
-  title?: string;
-  artist?: string;
-  album?: string;
+  format?: string
+  title?: string
+  artist?: string
+  album?: string
   /** 毫秒（转码流时长可能不准，优先用列表里的 duration） */
-  durationMs?: number;
+  durationMs?: number
 }
 
 export type PlayerState =
@@ -27,35 +27,36 @@ export type PlayerState =
   | "paused"
   | "stopped"
   | "ended"
-  | "error";
+  | "error"
 
 export interface PlayerStateEvent {
-  state: PlayerState;
-  guid: string;
-  title: string;
-  artist: string;
-  album: string;
+  state: PlayerState
+  guid: string
+  title: string
+  artist: string
+  album: string
   /** 秒 */
-  position: number;
-  duration: number;
-  message?: string;
+  position: number
+  duration: number
+  message?: string
 }
 
 export interface PlayerProgressEvent {
-  guid: string;
-  position: number;
-  duration: number;
+  guid: string
+  position: number
+  duration: number
+  buffered: number
 }
 
 export interface PlayerStatus {
-  state: PlayerState;
-  guid: string;
-  title: string;
-  artist: string;
-  album: string;
-  position: number;
-  duration: number;
-  volume: number;
+  state: PlayerState
+  guid: string
+  title: string
+  artist: string
+  album: string
+  position: number
+  duration: number
+  volume: number
 }
 
 export function playerLoad(
@@ -63,47 +64,47 @@ export function playerLoad(
   token: string,
   track: PlayerLoadTrack,
 ): Promise<void> {
-  return invoke("player_load", { req: { serverUrl, token, ...track } });
+  return invoke("player_load", { req: { serverUrl, token, ...track } })
 }
 
 export function playerPlay(): Promise<void> {
-  return invoke("player_play");
+  return invoke("player_play")
 }
 
 export function playerPause(): Promise<void> {
-  return invoke("player_pause");
+  return invoke("player_pause")
 }
 
 export function playerToggle(): Promise<void> {
-  return invoke("player_toggle");
+  return invoke("player_toggle")
 }
 
 export function playerStop(): Promise<void> {
-  return invoke("player_stop");
+  return invoke("player_stop")
 }
 
 /** position 单位秒 */
 export function playerSeek(position: number): Promise<void> {
-  return invoke("player_seek", { position });
+  return invoke("player_seek", { position })
 }
 
 /** volume 0~1 */
 export function playerSetVolume(volume: number): Promise<void> {
-  return invoke("player_set_volume", { volume });
+  return invoke("player_set_volume", { volume })
 }
 
 export function playerStatus(): Promise<PlayerStatus> {
-  return invoke("player_status");
+  return invoke("player_status")
 }
 
 export function onPlayerState(
   handler: (payload: PlayerStateEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<PlayerStateEvent>("player-state", (e) => handler(e.payload));
+  return listen<PlayerStateEvent>("player-state", (e) => handler(e.payload))
 }
 
 export function onPlayerProgress(
   handler: (payload: PlayerProgressEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<PlayerProgressEvent>("player-progress", (e) => handler(e.payload));
+  return listen<PlayerProgressEvent>("player-progress", (e) => handler(e.payload))
 }

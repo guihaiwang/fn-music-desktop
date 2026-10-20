@@ -55,8 +55,8 @@
 
             <!-- 曲目表格（公共组件） -->
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                :selected-ids="selectedIds" :total="recentTotal ?? tracks.length" :has-more="hasMore"
-                :loading-more="loadingMore" reset-key="recent" empty-text="暂无播放记录" @play="playTrack"
+                :showFavoriteColumn="true" :selected-ids="selectedIds" :total="recentTotal ?? tracks.length"
+                :has-more="hasMore" :loading-more="loadingMore" reset-key="recent" empty-text="暂无播放记录" @play="playTrack"
                 @toggle-favorite="toggleFavorite" @toggle-select="toggleSelect" @load-more="loadMore"
                 @toggle-select-all="toggleSelectAll" @context-menu="openTrackMenu" @menu-select="onMenuSelect" />
         </div>

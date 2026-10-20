@@ -120,6 +120,16 @@ function onIndexPlay(track: Track) {
     else emit('play', track)
 }
 
+/* ==================== 横向滚动最小宽度 ====================
+ * 各列 min-width 之和（含 gap 与左右 padding）：窗口比它窄时表格横向滚动；
+ * 窗口足够宽时仍由 minmax() 弹性列铺满，不出现多余滚动条。
+ * 取值挂在 Scrollbar 的 view 层（wrap 的直接内容），由它撑开横向可滚动区。 */
+const tableMinWidth = computed(() => {
+    if (props.selectionMode) return '704px' // 48+160+120+48+72+88+72 + 6×12 + 24
+    if (props.showFavoriteColumn) return '776px' // 48+160+120+48+72+88+72+60 + 7×12 + 24
+    return '740px' // 48+160+120+72+88+72+84 + 6×12 + 24
+})
+
 /* ==================== 虚拟滚动 ==================== */
 
 const ROW_H = 64
@@ -311,154 +321,166 @@ function fmtFormat(t: Track): string {
 
 <template>
     <div class="track-table">
-        <div class="track-head"
-            :class="{ 'is-select-mode': selectionMode, 'has-fav-col': !selectionMode && showFavoriteColumn }">
-            <template v-if="selectionMode">
-                <span class="col-index">
-                    <button type="button" class="select-circle" :class="{ 'is-selected': allSelected }"
-                        :aria-label="allSelected ? '取消全选' : '全选'" tabindex="-1" @click.stop="emit('toggle-select-all')">
-                        <svg v-if="allSelected" viewBox="0 0 24 24" width="10" height="10" fill="none"
-                            stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
-                            aria-hidden="true">
-                            <path d="M4 12.5l5 5L20 6.5" />
-                        </svg>
-                    </button>
-                </span>
-                <span class="col-song">全部 {{ total ?? 0 }} 首</span>
-                <span class="col-album">专辑</span>
-                <span class="col-fav">收藏</span>
-                <span class="col-duration">时长</span>
-                <span class="col-size">大小</span>
-                <span class="col-format">格式</span>
-            </template>
-            <template v-else>
-                <span class="col-index">#</span>
-                <span class="col-song">歌曲</span>
-                <span class="col-album">专辑</span>
-                <span v-if="showFavoriteColumn" class="col-fav">收藏</span>
-                <span class="col-duration">时长</span>
-                <span class="col-size">大小</span>
-                <span class="col-format">格式</span>
-                <span class="col-actions"></span>
-            </template>
-        </div>
-
-        <!-- 表格体：内部滚动 + 虚拟窗口渲染 -->
-        <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll" @click="onBodyClick"
-            @contextmenu.prevent="onBodyContextMenu">
-            <template v-if="loading">
-                <div v-for="i in skeletonCount" :key="`sk-${i}`" class="track-row track-row--skeleton"
-                    aria-hidden="true">
-                    <span class="sk sk-index skeleton-shimmer"></span>
-                    <span class="col-song">
-                        <span class="sk sk-song-cover skeleton-shimmer"></span>
-                        <span class="sk-lines">
-                            <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
-                            <span class="sk sk-line skeleton-shimmer" style="width: 34%"></span>
-                        </span>
-                    </span>
-                    <span class="sk sk-line skeleton-shimmer" style="width: 68%"></span>
-                    <span class="sk sk-line skeleton-shimmer" style="width: 55%"></span>
-                    <span class="sk sk-line skeleton-shimmer" style="width: 62%"></span>
-                    <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
-                    <span class="col-actions"><span class="sk sk-cover skeleton-shimmer"></span></span>
-                </div>
-            </template>
-            <div v-else-if="tracks.length === 0" class="block-empty">{{ emptyText }}</div>
-            <div v-else class="track-body-virtual" :style="{ height: `${tracks.length * ROW_H}px` }">
-                <div v-for="item in windowItems" :key="item.track.guid" class="track-row-slot"
-                    :data-guid="item.track.guid" :style="{ transform: `translateY(${item.top}px)` }">
-                    <div class="track-row ds-play-host" :class="{
-                        'is-select-mode': selectionMode,
-                        'has-fav-col': !selectionMode && showFavoriteColumn,
-                        'is-selected': selectionMode && selectedIds.has(item.track.guid),
-                        'is-playing': isPlaying(item.track),
-                    }">
+        <!-- 外层：横向滚动容器（表头与行内容同处一个水平滚动区 → 横向滚动天然同步）。
+             纵向仍由内层 Scrollbar 承担（虚拟滚动逻辑不变），内层 wrap 无横向溢出，
+             横向滚轮/触控板手势会冒泡到本层。 -->
+        <Scrollbar class="track-table-x" :view-style="{ height: '100%', minWidth: tableMinWidth }">
+            <div class="track-inner">
+                <div class="track-head"
+                    :class="{ 'is-select-mode': selectionMode, 'has-fav-col': !selectionMode && showFavoriteColumn }">
+                    <template v-if="selectionMode">
                         <span class="col-index">
-                            <template v-if="selectionMode">
-                                <button type="button" class="select-circle"
-                                    :class="{ 'is-selected': selectedIds.has(item.track.guid) }"
-                                    :aria-label="selectedIds.has(item.track.guid) ? '取消选择' : '选择'" tabindex="-1"
-                                    @click.stop="emit('toggle-select', item.track.guid)">
-                                    <svg v-if="selectedIds.has(item.track.guid)" viewBox="0 0 24 24" width="10"
-                                        height="10" fill="none" stroke="currentColor" stroke-width="3"
-                                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M4 12.5l5 5L20 6.5" />
-                                    </svg>
-                                </button>
-                            </template>
-                            <template v-else>
-                                <span class="index-num">{{ String(item.index + 1).padStart(2, '0') }}</span>
-                                <!-- 序号位 hover 播放钮：播放中行的当前曲目点击为暂停/继续（图标随之切换，无常显暂停钮） -->
-                                <button type="button" class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md"
-                                    :aria-label="isPlaying(item.track) ? '暂停' : '播放'" tabindex="-1"
-                                    @click.stop="onIndexPlay(item.track)">
-                                    <span v-html="isPlaying(item.track) ? PauseIcon : Play"></span>
-                                </button>
-                            </template>
-                        </span>
-                        <span class="col-song">
-                            <span class="song-cover">
-                                <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt=""
-                                    draggable="false" />
-                                <span v-else class="song-cover-fallback" v-html="DefaultSongIcon"></span>
-                                <!-- 播放中：封面槽位两态——默认等化条动画，行 hover 换成暂停图标 -->
-                                <span v-if="isPlaying(item.track)" class="song-cover-playing" aria-hidden="true">
-                                    <span></span><span></span><span></span>
-                                </span>
-                                <button v-if="isPlaying(item.track)" type="button"
-                                    class="song-cover-pause ds-play-btn ds-play-btn--mask ds-play-btn--md"
-                                    aria-label="暂停" tabindex="-1" @click.stop="player.toggle()">
-                                    <span v-html="PauseIcon"></span>
-                                </button>
-                            </span>
-                            <span class="song-meta">
-                                <span class="song-title">{{ item.track.title }}</span>
-                                <!-- 歌手名逐个渲染：有 guid 的可点跳歌手详情（@click.stop 不触发行播放） -->
-                                <span class="song-artists">
-                                    <template v-if="namedArtists(item.track.artists).length">
-                                        <template v-for="(a, i) in namedArtists(item.track.artists)" :key="a.guid || i">
-                                            <span v-if="i > 0" class="artist-sep"> / </span>
-                                            <span v-if="a.guid" class="artist-link" role="button" tabindex="-1"
-                                                @click.stop="openArtist(a.guid)">{{ a.name }}</span>
-                                            <span v-else>{{ a.name }}</span>
-                                        </template>
-                                    </template>
-                                    <span v-else>未知歌手</span>
-                                </span>
-                            </span>
-                        </span>
-                        <!-- 专辑名：有名字时可点跳该曲目所属专辑详情（@click.stop 不触发行播放），无名则为占位 -->
-                        <span v-if="item.track.album && item.track.album.name" class="col-album col-link" role="button"
-                            tabindex="-1" @click.stop="openAlbum(item.track.album.guid)">{{
-                                item.track.album.name }}</span>
-                        <span v-else class="col-album">{{ item.track.album?.name || '-' }}</span>
-                        <span v-if="selectionMode || showFavoriteColumn" class="col-fav">
-                            <button type="button" class="fav-button" :class="{ 'is-fav': item.track.isFavorite }"
-                                :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
-                                tabindex="-1" @click.stop="onFavClick(item.track)">
-                                <span v-html="item.track.isFavorite ? Favorite : Unfavorite"></span>
+                            <button type="button" class="select-circle" :class="{ 'is-selected': allSelected }"
+                                :aria-label="allSelected ? '取消全选' : '全选'" tabindex="-1"
+                                @click.stop="emit('toggle-select-all')">
+                                <svg v-if="allSelected" viewBox="0 0 24 24" width="10" height="10" fill="none"
+                                    stroke="currentColor" stroke-width="3" stroke-linecap="round"
+                                    stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M4 12.5l5 5L20 6.5" />
+                                </svg>
                             </button>
                         </span>
-                        <span class="col-duration">{{ fmtDuration(item.track.duration) }}</span>
-                        <span class="col-size">{{ fmtSize(item.track) }}</span>
-                        <span class="col-format">{{ fmtFormat(item.track) }}</span>
-                        <span v-if="!selectionMode" class="col-actions">
-                            <span class="track-actions" @click.stop>
-                                <button type="button" class="track-action-fav" v-if="!showFavoriteColumn"
-                                    :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
-                                    :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
-                                    tabindex="-1" @click.stop="onFavClick(item.track)">
-                                    <span
-                                        v-html="favoriteMode === 'unfavorite' ? Unfavorite : item.track.isFavorite ? Favorite : Unfavorite"></span>
-                                </button>
-                                <!-- 更多：命令式菜单（全表单例，避免每行一个菜单组件） -->
-                                <span class="track-action-more" role="button" aria-label="更多操作" tabindex="-1"
-                                    @click.stop="openRowMenu($event, item.track)" v-html="More"></span>
-                            </span>
-                        </span>
-                    </div>
+                        <span class="col-song">全部 {{ total ?? 0 }} 首</span>
+                        <span class="col-album">专辑</span>
+                        <span class="col-fav">收藏</span>
+                        <span class="col-duration">时长</span>
+                        <span class="col-size">大小</span>
+                        <span class="col-format">格式</span>
+                    </template>
+                    <template v-else>
+                        <span class="col-index">#</span>
+                        <span class="col-song">歌曲</span>
+                        <span class="col-album">专辑</span>
+                        <span v-if="showFavoriteColumn" class="col-fav">收藏</span>
+                        <span class="col-duration">时长</span>
+                        <span class="col-size">大小</span>
+                        <span class="col-format">格式</span>
+                        <span class="col-actions"></span>
+                    </template>
                 </div>
+
+                <!-- 表格体：内部纵向滚动 + 虚拟窗口渲染 -->
+                <Scrollbar ref="scrollbarRef" class="track-body" @scroll="onBodyScroll" @click="onBodyClick"
+                    @contextmenu.prevent="onBodyContextMenu">
+                    <template v-if="loading">
+                        <div v-for="i in skeletonCount" :key="`sk-${i}`" class="track-row track-row--skeleton"
+                            aria-hidden="true">
+                            <span class="sk sk-index skeleton-shimmer"></span>
+                            <span class="col-song">
+                                <span class="sk sk-song-cover skeleton-shimmer"></span>
+                                <span class="sk-lines">
+                                    <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
+                                    <span class="sk sk-line skeleton-shimmer" style="width: 34%"></span>
+                                </span>
+                            </span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 68%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 55%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 62%"></span>
+                            <span class="sk sk-line skeleton-shimmer" style="width: 58%"></span>
+                            <span class="col-actions"><span class="sk sk-cover skeleton-shimmer"></span></span>
+                        </div>
+                    </template>
+                    <div v-else-if="tracks.length === 0" class="block-empty">{{ emptyText }}</div>
+                    <div v-else class="track-body-virtual" :style="{ height: `${tracks.length * ROW_H}px` }">
+                        <div v-for="item in windowItems" :key="item.track.guid" class="track-row-slot"
+                            :data-guid="item.track.guid" :style="{ transform: `translateY(${item.top}px)` }">
+                            <div class="track-row ds-play-host" :class="{
+                                'is-select-mode': selectionMode,
+                                'has-fav-col': !selectionMode && showFavoriteColumn,
+                                'is-selected': selectionMode && selectedIds.has(item.track.guid),
+                                'is-playing': isPlaying(item.track),
+                            }">
+                                <span class="col-index">
+                                    <template v-if="selectionMode">
+                                        <button type="button" class="select-circle"
+                                            :class="{ 'is-selected': selectedIds.has(item.track.guid) }"
+                                            :aria-label="selectedIds.has(item.track.guid) ? '取消选择' : '选择'" tabindex="-1"
+                                            @click.stop="emit('toggle-select', item.track.guid)">
+                                            <svg v-if="selectedIds.has(item.track.guid)" viewBox="0 0 24 24" width="10"
+                                                height="10" fill="none" stroke="currentColor" stroke-width="3"
+                                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M4 12.5l5 5L20 6.5" />
+                                            </svg>
+                                        </button>
+                                    </template>
+                                    <template v-else>
+                                        <span class="index-num">{{ String(item.index + 1).padStart(2, '0') }}</span>
+                                        <!-- 序号位 hover 播放钮：播放中行的当前曲目点击为暂停/继续（图标随之切换，无常显暂停钮） -->
+                                        <button type="button"
+                                            class="index-play ds-play-btn ds-play-btn--plain ds-play-btn--md"
+                                            :aria-label="isPlaying(item.track) ? '暂停' : '播放'" tabindex="-1"
+                                            @click.stop="onIndexPlay(item.track)">
+                                            <span v-html="isPlaying(item.track) ? PauseIcon : Play"></span>
+                                        </button>
+                                    </template>
+                                </span>
+                                <span class="col-song">
+                                    <span class="song-cover">
+                                        <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt=""
+                                            draggable="false" />
+                                        <span v-else class="song-cover-fallback" v-html="DefaultSongIcon"></span>
+                                        <!-- 播放中：封面槽位两态——默认等化条动画，行 hover 换成暂停图标 -->
+                                        <span v-if="isPlaying(item.track)" class="song-cover-playing"
+                                            aria-hidden="true">
+                                            <span></span><span></span><span></span>
+                                        </span>
+                                        <button v-if="isPlaying(item.track)" type="button"
+                                            class="song-cover-pause ds-play-btn ds-play-btn--mask ds-play-btn--md"
+                                            aria-label="暂停" tabindex="-1" @click.stop="player.toggle()">
+                                            <span v-html="PauseIcon"></span>
+                                        </button>
+                                    </span>
+                                    <span class="song-meta">
+                                        <span class="song-title">{{ item.track.title }}</span>
+                                        <!-- 歌手名逐个渲染：有 guid 的可点跳歌手详情（@click.stop 不触发行播放） -->
+                                        <span class="song-artists">
+                                            <template v-if="namedArtists(item.track.artists).length">
+                                                <template v-for="(a, i) in namedArtists(item.track.artists)"
+                                                    :key="a.guid || i">
+                                                    <span v-if="i > 0" class="artist-sep"> / </span>
+                                                    <span v-if="a.guid" class="artist-link" role="button" tabindex="-1"
+                                                        @click.stop="openArtist(a.guid)">{{ a.name }}</span>
+                                                    <span v-else>{{ a.name }}</span>
+                                                </template>
+                                            </template>
+                                            <span v-else>未知歌手</span>
+                                        </span>
+                                    </span>
+                                </span>
+                                <!-- 专辑名：有名字时可点跳该曲目所属专辑详情（@click.stop 不触发行播放），无名则为占位 -->
+                                <span v-if="item.track.album && item.track.album.name" class="col-album col-link"
+                                    role="button" tabindex="-1" @click.stop="openAlbum(item.track.album.guid)">{{
+                                        item.track.album.name }}</span>
+                                <span v-else class="col-album">{{ item.track.album?.name || '-' }}</span>
+                                <span v-if="selectionMode || showFavoriteColumn" class="col-fav">
+                                    <button type="button" class="fav-button"
+                                        :class="{ 'is-fav': item.track.isFavorite }"
+                                        :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
+                                        tabindex="-1" @click.stop="onFavClick(item.track)">
+                                        <span v-html="item.track.isFavorite ? Favorite : Unfavorite"></span>
+                                    </button>
+                                </span>
+                                <span class="col-duration">{{ fmtDuration(item.track.duration) }}</span>
+                                <span class="col-size">{{ fmtSize(item.track) }}</span>
+                                <span class="col-format">{{ fmtFormat(item.track) }}</span>
+                                <span v-if="!selectionMode" class="col-actions">
+                                    <span class="track-actions" @click.stop>
+                                        <button type="button" class="track-action-fav" v-if="!showFavoriteColumn"
+                                            :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
+                                            :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
+                                            tabindex="-1" @click.stop="onFavClick(item.track)">
+                                            <span
+                                                v-html="favoriteMode === 'unfavorite' ? Unfavorite : item.track.isFavorite ? Favorite : Unfavorite"></span>
+                                        </button>
+                                        <!-- 更多：命令式菜单（全表单例，避免每行一个菜单组件） -->
+                                        <span class="track-action-more" role="button" aria-label="更多操作" tabindex="-1"
+                                            @click.stop="openRowMenu($event, item.track)" v-html="More"></span>
+                                    </span>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </Scrollbar>
             </div>
         </Scrollbar>
 
@@ -483,6 +505,21 @@ function fmtFormat(t: Track): string {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    height: 100%;
+}
+
+/* 外层横向滚动容器：占满表格剩余高度，横向滚动条落在表格底部（组件 wrap overflow:hidden，
+   自绘滑块绝对定位在容器内，不会被裁掉） */
+.track-table-x {
+    flex: 1;
+    min-height: 0;
+}
+
+/* 水平内容层：表头 + 行内容同处其中 → 横向滚动天然同步；
+   高度撑满 wrap，内层纵向虚拟滚动才有确定的视口高度（minWidth 由 view-style 传入） */
+.track-inner {
+    display: flex;
+    flex-direction: column;
     height: 100%;
 }
 

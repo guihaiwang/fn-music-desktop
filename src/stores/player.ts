@@ -100,6 +100,8 @@ export const usePlayerStore = defineStore("player", () => {
   const duration = ref(0)
   const volume = ref(readVolume())
   const error = ref<string | null>(null)
+  /** 已缓冲（已下载）到的时间点，秒；进度事件里更新，切歌/停止清零（未知时为 0） */
+  const buffered = ref(0)
 
   const current = computed<Track | null>(() => queue.value[index.value] ?? null)
 
@@ -174,6 +176,7 @@ export const usePlayerStore = defineStore("player", () => {
     loading.value = true
     error.value = null
     position.value = 0
+    buffered.value = 0 // 换曲：旧的已缓冲进度作废
     duration.value = (t.duration ?? 0) / 1000
     updateMediaSession(t)
     try {
@@ -381,6 +384,7 @@ export const usePlayerStore = defineStore("player", () => {
       // playerStop() 会拆掉整个播放任务，之后 play/seek 都无法唤回
       playing.value = false
       position.value = 0
+      buffered.value = 0
     } else {
       // 手动点到队尾：回到第一首
       recordLeaving()
@@ -441,6 +445,7 @@ export const usePlayerStore = defineStore("player", () => {
       invokeSafe(playerStop())
       playing.value = false
       position.value = 0
+      buffered.value = 0
       return
     }
     if (i < index.value) {
@@ -462,6 +467,7 @@ export const usePlayerStore = defineStore("player", () => {
     invokeSafe(playerStop())
     playing.value = false
     position.value = 0
+    buffered.value = 0
     duration.value = 0
   }
 
@@ -568,6 +574,9 @@ export const usePlayerStore = defineStore("player", () => {
       if (uiDragging.value) return // 拖动中不回写
       position.value = p.position
       duration.value = p.duration > 0 ? p.duration : duration.value
+      // 已缓冲时长：服务端未知时给 0（组件按「无缓存段」渲染）
+      const b = Number.isFinite(p.buffered) ? p.buffered : 0
+      buffered.value = Math.max(0, Math.min(b, p.duration > 0 ? p.duration : b))
     })
     invokeSafe(playerSetVolume(volume.value))
   }
@@ -599,6 +608,7 @@ export const usePlayerStore = defineStore("player", () => {
     loading,
     position,
     duration,
+    buffered,
     volume,
     error,
     playMode,

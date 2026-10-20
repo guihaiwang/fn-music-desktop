@@ -180,7 +180,7 @@ function selectArtist(artist: Artist) {
 
 .artists-sidebar {
     display: flex;
-    width: 220px;
+    width: 200px;
     flex: none;
     flex-direction: column;
     min-height: 0;

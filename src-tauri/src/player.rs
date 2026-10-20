@@ -101,6 +101,8 @@ pub struct ProgressPayload {
     pub guid: String,
     pub position: f64,
     pub duration: f64,
+    /// 已缓冲（已下载）到的时间点，秒；总字节未知时退化为 position（近似值）
+    pub buffered: f64,
 }
 
 #[derive(Serialize, Clone)]
@@ -130,6 +132,9 @@ struct BufState {
     total: Option<u64>,
     /// 服务器是否支持 Range（206 探测结果；true 时可跳转/续传）
     range_ok: bool,
+    /// 已下载字节高水位（窗口末端偏移的最大值）。seek 回跳会重置窗口起点，
+    /// 用高水位估算「已缓存」时长，避免进度条缓存段在回跳时倒退。
+    high: u64,
 }
 
 /// 取流线程与解码线程之间的共享缓冲。
@@ -556,6 +561,8 @@ fn fetch_loop(
             {
                 let mut st = shared.buf.lock().unwrap();
                 st.data.extend_from_slice(data_to_append);
+                // 记录已下载字节高水位（窗口末端偏移的最大值），供「已缓存」进度估算
+                st.high = st.high.max(st.base + st.data.len() as u64);
             }
             shared.cv.notify_all();
         }
@@ -846,6 +853,14 @@ impl Player {
             .filter(|path| std::fs::File::open(path).is_ok());
         if let Some(path) = cached_file.as_deref() {
             eprintln!("[player][cache] 命中缓存: {}", path.display());
+            // 整首已在本地：总字节 = 文件长度、高水位打满，进度条「已缓存」段直接铺满
+            // （该分支不启动取流线程，这里的数据仅用于 buffered 估算，不影响音源读取）
+            if let Ok(len) = std::fs::metadata(path).map(|m| m.len()) {
+                let mut st = source_shared.buf.lock().unwrap();
+                st.total = Some(len);
+                st.high = len;
+                st.eof = true;
+            }
         }
 
         self.emit(self.state_payload(PlayState::Loading, None));
@@ -998,6 +1013,32 @@ impl Player {
         }
     }
 
+    /// 已缓冲（已下载）到的时间点（秒）：
+    /// 近似取「已下载字节 / 总字节 × 时长」；总字节（Content-Length）未知时保守取当前播放位置。
+    /// 结果不小于已播放位置、不大于时长（缓存不会少于已播放）。
+    fn buffered_secs(&self, position: f64, duration: f64) -> f64 {
+        if duration <= 0.0 {
+            return 0.0;
+        }
+        let Some(src) = self.shared.source.lock().unwrap().clone() else {
+            return position.clamp(0.0, duration);
+        };
+        let st = src.buf.lock().unwrap();
+        let buffered = match st.total.filter(|t| *t > 0) {
+            Some(total) => {
+                // 已下载字节：读完（eof）即全长；否则取窗口末端与高水位的较大者
+                let downloaded = if st.eof {
+                    total
+                } else {
+                    (st.base + st.data.len() as u64).max(st.high).min(total)
+                };
+                duration * (downloaded as f64 / total as f64)
+            }
+            None => position,
+        };
+        buffered.max(position).clamp(0.0, duration)
+    }
+
     /// 进度帧（ticker 每 400ms 调用；返回 None 表示无需发）
     fn progress_tick(&self) -> Option<ProgressPayload> {
         if *self.state.lock().unwrap() != PlayState::Playing {
@@ -1012,10 +1053,12 @@ impl Player {
         }
         let meta = self.shared.meta.lock().unwrap().clone();
         let duration = *self.shared.duration.lock().unwrap();
+        let position = self.shared.clock.lock().unwrap().position().min(duration);
         Some(ProgressPayload {
             guid: meta.guid,
-            position: self.shared.clock.lock().unwrap().position().min(duration),
+            position,
             duration,
+            buffered: self.buffered_secs(position, duration),
         })
     }
 }

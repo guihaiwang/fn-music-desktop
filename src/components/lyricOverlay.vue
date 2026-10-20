@@ -32,8 +32,8 @@
                                     :aria-label="player.isMuted ? '取消静音' : '静音'" @click="onMuteToggle"
                                     v-html="player.isMuted ? MuteIcon : SoundIcon"></span>
                                 <input class="volume-bar" type="range" min="0" max="1" step="0.01"
-                                    :value="player.volume" @wheel="onVolumeWheel" aria-label="音量"
-                                    @input="onVolumeInput" />
+                                    :value="player.volume" :style="{ '--value': volumePct + '%' }"
+                                    @wheel="onVolumeWheel" aria-label="音量" @input="onVolumeInput" />
                             </span>
                         </div>
                         <div class="lyric-artist" :title="artist">{{ artist }}</div>
@@ -43,7 +43,9 @@
                                 <span class="time">{{ fmtTime(player.position) }}</span>
                                 <input class="progress-bar" type="range" min="0" :max="maxPosition" step="0.1"
                                     :value="Math.min(player.position, maxPosition)" :disabled="!player.current"
-                                    aria-label="播放进度" @input="onSeekInput" @change="onSeekCommit" />
+                                    aria-label="播放进度"
+                                    :style="{ '--played': playedPct + '%', '--buffered': bufferedPct + '%' }"
+                                    @input="onSeekInput" @change="onSeekCommit" />
                                 <span class="time">{{ fmtTime(player.duration) }}</span>
                             </div>
                             <span v-if="format" class="format-badge">{{ format }}</span>
@@ -198,6 +200,25 @@ function toggleFavorite(track: Track | null): void {
 
 /* 进度拖拽：input 更新显示，change 才真正 seek（与播放栏同逻辑） */
 const maxPosition = computed(() => (player.duration > 0 ? player.duration : 1))
+
+/* 进度条三段式的两个百分比（0~100），经 CSS 变量 --played / --buffered 传给渐变背景 */
+/** 已播放百分比 */
+const playedPct = computed(() => {
+    const d = player.duration
+    if (d <= 0) return 0
+    return Math.min(100, Math.max(0, (Math.min(player.position, d) / d) * 100))
+})
+/** 已缓存百分比：不小于已播放、不超总时长（0/未知时该段退化为零长度） */
+const bufferedPct = computed(() => {
+    const d = player.duration
+    if (d <= 0) return 0
+    const played = Math.min(player.position, d)
+    const b = Math.min(Math.max(player.buffered, played), d)
+    return Math.min(100, Math.max(playedPct.value, (b / d) * 100))
+})
+
+/** 音量百分比（0~100），经 CSS 变量 --value 传给音量条渐变背景 */
+const volumePct = computed(() => Math.round(player.volume * 100))
 
 function onSeekInput(e: Event): void {
     player.setUiDragging(true)
@@ -535,7 +556,7 @@ onBeforeUnmount(() => {
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
-.lyric-cover img:not(.lyric-vinyl-label,.lyric-vinyl-img) {
+.lyric-cover img:not(.lyric-vinyl-label, .lyric-vinyl-img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -560,7 +581,7 @@ onBeforeUnmount(() => {
     height: 80%;
     object-fit: contain;
     top: 50%;
-        left: 50%;
+    left: 50%;
     transform: translate(-50%, -50%);
 }
 
@@ -645,7 +666,10 @@ onBeforeUnmount(() => {
     height: 4px;
     appearance: none;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
+    /* 两段式胶囊（与播放栏一致）：已选音量（主题色）+ 底色；--value 由模板传入（0~100%） */
+    background: linear-gradient(90deg,
+            var(--ds-accent-red) 0 var(--value, 0%),
+            rgba(255, 255, 255, 0.16) var(--value, 0%) 100%);
     outline: none;
     cursor: pointer;
 }
@@ -692,11 +716,16 @@ onBeforeUnmount(() => {
 
 .lyric-progress .progress-bar {
     flex: 1;
-    height: 4px;
+    height: 6px;
     margin: 0;
     appearance: none;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
+    /* 三段式胶囊（与播放栏一致）：已播放（主题色）→ 已缓存（中灰）→ 底色（深灰）。
+       两个百分比由模板 :style 以 CSS 变量 --played / --buffered 传入（0~100%） */
+    background: linear-gradient(90deg,
+            var(--ds-accent-red) 0 var(--played, 0%),
+            #6b6b6b var(--played, 0%) var(--buffered, 0%),
+            rgba(255, 255, 255, 0.16) var(--buffered, 0%) 100%);
     outline: none;
     cursor: pointer;
 }
