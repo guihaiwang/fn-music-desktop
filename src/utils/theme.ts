@@ -8,14 +8,14 @@
  * - 选择持久化到 localStorage（key: fnm.accentColor），启动时由 initTheme() 应用。
  *
  * 用法：
- *   setAccentColor('#2ecc71')   // 设置页保存时调用
+ *   setAccentColor('#6bab45')   // 设置页保存时调用
  *   getAccentColor()            // 读取当前值（默认 DEFAULT_ACCENT）
  */
 
 const LS_KEY = "fnm.accentColor"
 
 /** 默认主色（当前绿色主题；原版品牌红 #f62c55，可改这里或由设置页覆盖） */
-export const DEFAULT_ACCENT = "#2ecc71"
+export const DEFAULT_ACCENT = "#6bab45"
 
 /** 当前主色（localStorage 优先） */
 export function getAccentColor(): string {

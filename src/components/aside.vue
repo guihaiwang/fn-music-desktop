@@ -92,7 +92,7 @@ import AlbumsIcon from '../assets/iconfont/albums.svg?raw'
 import ArtistsIcon from '../assets/iconfont/artists.svg?raw'
 import GenresIcon from '../assets/iconfont/genres.svg?raw'
 import LibraryIcon from '../assets/iconfont/library.svg?raw'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { logout } from '../api/auth'
 import { fetchCoverUrl, getCachedPlaylists, invalidatePlaylistCache, playlistApi, playlistList } from '../api/music'
@@ -110,6 +110,7 @@ import Right from '../assets/iconfont/right.svg?raw'
 import Plus from '../assets/iconfont/plus.svg?raw'
 import Pin from '../assets/iconfont/pin.svg?raw'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import { platform } from '@tauri-apps/plugin-os'
 
 const router = useRouter()
@@ -304,6 +305,16 @@ onMounted(() => {
     void loadPlaylists()
     // 置顶状态以服务端（窗口 API）为准：挂载时同步一次，避免默认 false 造成误判
     void syncPinState()
+    void initPinStateWatcher()
+})
+
+onBeforeUnmount(() => {
+    // 卸载时注销窗口事件监听 + 清除回读定时器，避免泄漏
+    unlistenFocus?.()
+    unlistenBlur?.()
+    unlistenFocus = null
+    unlistenBlur = null
+    stopPinPolling()
 })
 
 async function onUserSelect(item: DropdownItem) {
@@ -376,6 +387,55 @@ async function checkIsTop() {
     const win = getCurrentWindow()
     return await win.isAlwaysOnTop()
 }
+
+/* ==================== 置顶状态的实时跟随 ====================
+ * Tauri / 操作系统没有「always-on-top 改变」事件，无法直接订阅该状态。
+ * 因此组合两种手段近似实时：
+ *   1) 窗口事件监听 tauri://focus / tauri://blur —— 每次重新聚焦时立刻回读一次；
+ *   2) 聚焦期间的低频定时器（2s）—— 捕获「窗口在前台时被外部程序改动置顶」的情况。
+ */
+
+/** 置顶状态回读间隔（毫秒）：低频，仅窗口聚焦时运行 */
+const PIN_POLL_INTERVAL = 2000
+/** 聚焦期回读定时器句柄（null 表示未运行） */
+let pinPollTimer: number | null = null
+/** 窗口事件解绑函数（组件卸载时调用，防止监听泄漏） */
+let unlistenFocus: UnlistenFn | null = null
+let unlistenBlur: UnlistenFn | null = null
+
+/** 启动聚焦期回读定时器（幂等：已在运行则不再创建） */
+function startPinPolling() {
+    if (pinPollTimer !== null) return
+    pinPollTimer = window.setInterval(() => {
+        void syncPinState()
+    }, PIN_POLL_INTERVAL)
+}
+
+/** 停止并清除回读定时器（窗口失焦或组件卸载时调用） */
+function stopPinPolling() {
+    if (pinPollTimer === null) return
+    window.clearInterval(pinPollTimer)
+    pinPollTimer = null
+}
+
+/**
+ * 注册置顶状态观察：窗口获得焦点时立即同步并启动低频回读，失去焦点时停止回读。
+ * 挂载时若窗口已处于聚焦态（不会再有 focus 事件），也直接启动回读。
+ */
+async function initPinStateWatcher() {
+    const win = getCurrentWindow()
+    unlistenFocus = await win.listen('tauri://focus', () => {
+        void syncPinState()
+        startPinPolling()
+    })
+    unlistenBlur = await win.listen('tauri://blur', () => {
+        stopPinPolling()
+    })
+    // 挂载瞬间窗口通常已聚焦，此时不会有新的 focus 事件，需主动判断一次
+    if (await win.isFocused()) {
+        startPinPolling()
+    }
+}
 </script>
 
 <style scoped>
@@ -443,7 +503,8 @@ async function checkIsTop() {
     align-items: flex-start;
     justify-content: flex-start;
     gap: 10px;
-    box-shadow: inset 0 0 0 1px #ffffff1f;
+    /* box-shadow: inset 0 0 0 1px #ffffff1f; */
+    border-right: 1px solid #ffffff1f;
     transition: width 0.5s cubic-bezier(.4, 0, .2, 1);
     backdrop-filter: blur(44px);
     -webkit-backdrop-filter: blur(44px);
@@ -632,7 +693,7 @@ async function checkIsTop() {
 
         &.pin-active {
             /* background-color: #ffffff14; */
-            color: #2ecc71;
+            color: #6bab45;
         }
     }
 

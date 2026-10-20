@@ -40,7 +40,7 @@
 :root {
   --ds-font-family-base: Montserrat, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   /* 主题主色（设置页通过 utils/theme.ts 运行时修改 documentElement 上的该变量即可全局换色） */
-  --ds-accent-red: #2ecc71;
+  --ds-accent-red: #6bab45;
   /* hover/bright 由主色自动派生：只需改主色一个变量，深浅变体自动跟随 */
   --ds-accent-red-hover: color-mix(in srgb, var(--ds-accent-red) 86%, #000);
   --ds-accent-red-bright: color-mix(in srgb, var(--ds-accent-red) 65%, #fff);
