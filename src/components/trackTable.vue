@@ -404,12 +404,10 @@ function fmtFormat(t: Track): string {
                         </span>
                         <span class="col-album">{{ item.track.album?.name || '-' }}</span>
                         <span v-if="selectionMode || showFavoriteColumn" class="col-fav">
-                            <button type="button" class="fav-button"
-                                :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
+                            <button type="button" class="fav-button" :class="{ 'is-fav': item.track.isFavorite }"
                                 :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
                                 tabindex="-1" @click.stop="onFavClick(item.track)">
-                                <span
-                                    v-html="favoriteMode === 'unfavorite' ? Unfavorite : item.track.isFavorite ? Favorite : Unfavorite"></span>
+                                <span v-html="item.track.isFavorite ? Favorite : Unfavorite"></span>
                             </button>
                         </span>
                         <span class="col-duration">{{ fmtDuration(item.track.duration) }}</span>
@@ -417,7 +415,7 @@ function fmtFormat(t: Track): string {
                         <span class="col-format">{{ fmtFormat(item.track) }}</span>
                         <span v-if="!selectionMode" class="col-actions">
                             <span class="track-actions" @click.stop>
-                                <button type="button" class="track-action-fav"
+                                <button type="button" class="track-action-fav" v-if="!showFavoriteColumn"
                                     :class="{ 'is-fav': favoriteMode === 'toggle' && item.track.isFavorite }"
                                     :aria-label="favoriteMode === 'unfavorite' ? '取消收藏' : item.track.isFavorite ? '取消收藏' : '收藏'"
                                     tabindex="-1" @click.stop="onFavClick(item.track)">
@@ -461,7 +459,8 @@ function fmtFormat(t: Track): string {
 .track-head,
 .track-row {
     display: grid;
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 72px 88px 72px 84px;
+    /* 固定列给 min-width，歌曲/专辑列用 minmax 弹性伸展（宽窗口吸收剩余空间，窄窗口不塌陷） */
+    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 72px 88px 72px 84px;
     align-items: center;
     gap: 12px;
     padding: 0 12px;
@@ -469,13 +468,13 @@ function fmtFormat(t: Track): string {
 
 .track-head.is-select-mode,
 .track-row.is-select-mode {
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 48px 72px 88px 72px;
+    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 48px 72px 88px 72px;
 }
 
 /* 普通模式 + 常显收藏列（含行尾操作列） */
 .track-head.has-fav-col,
 .track-row.has-fav-col {
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 48px 72px 88px 72px 84px;
+    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 48px 72px 88px 72px 60px;
 }
 
 .track-head {
@@ -507,10 +506,11 @@ function fmtFormat(t: Track): string {
     left: 0;
     right: 0;
     height: 64px;
+    padding: 2px;
 }
 
 .track-row {
-    height: 64px;
+    height: 62px;
     border-radius: 10px;
     cursor: pointer;
     transition: background-color 0.15s;

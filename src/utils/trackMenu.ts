@@ -98,15 +98,25 @@ export async function toggleTrackFavorite(track: Track): Promise<void> {
   }
 }
 
-/** 把曲目加入歌单（真实 API + toast；成功后失效歌单列表缓存以刷新曲目数） */
-export async function addTrackToPlaylist(guid: string, playlistName: string, track: Track): Promise<void> {
+/** 把曲目批量加入歌单（真实 API + toast；成功后失效歌单列表缓存以刷新曲目数） */
+export async function addTracksToPlaylist(
+  guid: string,
+  playlistName: string,
+  trackGUIDs: string[],
+): Promise<void> {
+  if (!trackGUIDs.length) return
   try {
-    await playlistApi.addTrack({ guid, trackGUIDs: [track.guid] })
+    await playlistApi.addTrack({ guid, trackGUIDs })
     invalidatePlaylistCache()
     message.success(`已添加到歌单「${playlistName}」`)
   } catch (e) {
     message.error(e instanceof ApiError ? e.message : "添加失败，请重试")
   }
+}
+
+/** 把单首曲目加入歌单（菜单项 pl:<guid> 用；内部复用批量实现，不另写一份） */
+export async function addTrackToPlaylist(guid: string, playlistName: string, track: Track): Promise<void> {
+  await addTracksToPlaylist(guid, playlistName, [track.guid])
 }
 
 /**

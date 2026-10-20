@@ -139,15 +139,20 @@ export const usePlayerStore = defineStore("player", () => {
     duration.value = (queue.value[index.value]?.duration ?? 0) / 1000
   }
 
-  /** 播放模式按钮：按 PLAY_MODE_CYCLE 轮转并持久化 */
-  function cyclePlayMode(): void {
-    const i = PLAY_MODE_CYCLE.indexOf(playMode.value)
-    playMode.value = PLAY_MODE_CYCLE[(i + 1) % PLAY_MODE_CYCLE.length]
+  /** 直接设置播放模式并持久化（随机播放等需要显式切模式的入口用，避免外部改内部 ref） */
+  function setPlayMode(mode: PlayMode): void {
+    playMode.value = mode
     try {
-      localStorage.setItem(LS_PLAY_MODE, playMode.value)
+      localStorage.setItem(LS_PLAY_MODE, mode)
     } catch {
       /* ignore */
     }
+  }
+
+  /** 播放模式按钮：按 PLAY_MODE_CYCLE 轮转并持久化 */
+  function cyclePlayMode(): void {
+    const i = PLAY_MODE_CYCLE.indexOf(playMode.value)
+    setPlayMode(PLAY_MODE_CYCLE[(i + 1) % PLAY_MODE_CYCLE.length])
   }
 
   function trackMeta(t: Track) {
@@ -256,6 +261,19 @@ export const usePlayerStore = defineStore("player", () => {
     queue.value.push(track)
     if (index.value < 0) index.value = queue.value.length - 1
     // queue/index 的 deep watch 会调用 saveQueue，无需在此重复持久化
+  }
+
+  /**
+   * 「批量加入播放列表」：把多首曲目一次性追加到队列**末尾**，不打断当前播放（不改 index）。
+   * 与 addToQueue 语义一致，仅队列原本为空时把追加的**第一首**设为当前曲目（填播放栏，不自动播放）。
+   * 一次 push 完成，队列的 deep watch 只持久化一次（避免逐首调用多次落盘/多次 toast）。
+   */
+  function addManyToQueue(list: Track[]): void {
+    if (!list.length) return
+    exitRoam()
+    const wasEmpty = index.value < 0
+    queue.value.push(...list)
+    if (wasEmpty) index.value = queue.value.length - list.length
   }
 
   /**
@@ -584,6 +602,7 @@ export const usePlayerStore = defineStore("player", () => {
     volume,
     error,
     playMode,
+    setPlayMode,
     cyclePlayMode,
     roamMode,
     roamCurrentId,
@@ -591,6 +610,7 @@ export const usePlayerStore = defineStore("player", () => {
     playTrack,
     playAll,
     addToQueue,
+    addManyToQueue,
     playNext,
     toggle,
     next,

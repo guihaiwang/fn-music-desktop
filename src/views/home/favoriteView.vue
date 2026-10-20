@@ -29,10 +29,13 @@
                                     <span v-html="ListIcon" class="pill-icon"></span>
                                     <span>加入播放列表</span>
                                 </button>
-                                <button type="button" class="ds-pill" @click="addSelectedToPlaylist">
-                                    <span v-html="LibraryIcon" class="pill-icon"></span>
-                                    <span>添加到歌单</span>
-                                </button>
+                                <DropdownMenu :items="multiPlaylistItems" placement="bottom-start" :min-width="180"
+                                    @select="onMultiPlaylistSelect" @before-open="loadPlaylists">
+                                    <button type="button" class="ds-pill">
+                                        <span v-html="LibraryIcon" class="pill-icon"></span>
+                                        <span>添加到歌单</span>
+                                    </button>
+                                </DropdownMenu>
                             </div>
                             <button type="button" class="ds-pill" @click="exitSelectionMode">
                                 <span>完成</span>
@@ -68,9 +71,9 @@
 
             <!-- 曲目表格（公共组件；收藏页语义：收藏按钮=取消收藏） -->
             <TrackTable class="fill-table" :tracks="tracks" :loading="loading" :selection-mode="selectionMode"
-                :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite" :has-more="hasMore"
-                :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`" empty-text="暂无收藏，去歌曲列表添加吧"
-                @play="playTrack" @unfavorite="onUnfavorite" @toggle-select="toggleSelect"
+                :showFavoriteColumn="true" :selected-ids="selectedIds" :total="totals.track" favorite-mode="unfavorite"
+                :has-more="hasMore" :loading-more="loadingMore" :reset-key="`${sortField}|${sortOrder}`"
+                empty-text="暂无收藏，去歌曲列表添加吧" @play="playTrack" @unfavorite="onUnfavorite" @toggle-select="toggleSelect"
                 @toggle-select-all="toggleSelectAll" @load-more="loadMore" @context-menu="openTrackMenu"
                 @menu-select="onMenuSelect" />
         </div>
@@ -78,6 +81,9 @@
         <!-- 行右键菜单（独立组件，与「更多」同菜单） -->
         <TrackContextMenu :open="ctxMenu.open" :position="{ x: ctxMenu.x, y: ctxMenu.y }" :track="ctxMenu.track"
             unfavorite-as-action @close="closeTrackMenu" @action="onTrackContextAction" />
+
+        <!-- 歌曲信息弹窗（行「更多 → 歌曲信息」触发，公共组件） -->
+        <TrackInfoDialog v-model:open="infoOpen" :guid="infoTrack?.guid ?? ''" :track="infoTrack" />
     </div>
 </template>
 
@@ -87,19 +93,22 @@
  * - favoriteTrackApi.list 分页（100 条/页，触底加载；sort=createdAt|title,asc|desc 走服务端），标题「收藏 + 数量」
  * - 表格与搜索页歌曲 tab 同形态：编号 hover 播放、行尾 ♥ 收藏（真实切换，乐观更新 +
  *   toast，行保留仅状态变化，对齐原版 setQueryData 行为）+ 右键菜单
- * - 批量模式：全选圈/行选择圈/常显收藏列/播放·加入播放列表·添加到歌单（占位）/完成
+ * - 批量模式：全选圈/行选择圈/常显收藏列/播放·加入播放列表（追加队列尾部）·添加到歌单（歌单子菜单）·完成
  * - 排序：按收藏日期 createdAt / 按歌曲名 title（服务端 sort），切换后重查第一页
  */
 import { computed, ref } from 'vue'
-import { favoriteTrackApi } from '../../api/music'
+import { useRouter } from 'vue-router'
+import { favoriteTrackApi, getCachedPlaylists, playlistList } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { message } from '../../components/message/message'
 import DropdownMenu from '../../components/DropdownMenu.vue'
 import TrackContextMenu from '../../components/trackContextMenu.vue'
 import TrackTable from '../../components/trackTable.vue'
+import TrackInfoDialog from '../../components/trackInfoDialog.vue'
 import MeshGradient from '../../components/meshGradient.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
-import { handleTrackMenuAction } from '../../utils/trackMenu'
+import { addTracksToPlaylist, buildPlaylistChildren, handleTrackMenuAction } from '../../utils/trackMenu'
+import { openPlaylistDialog } from '../../utils/playlistDialog'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
 import type { Track } from '../../api/models'
@@ -120,6 +129,7 @@ const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" s
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
 const player = usePlayerStore()
+const router = useRouter()
 
 /* ==================== 数据（分页 + 触底加载） ==================== */
 
@@ -192,19 +202,33 @@ const sortMenuItems = computed<DropdownItem[]>(() => [
     { key: 'order:desc', label: '降序', icon: sortOrder.value === 'desc' ? CheckIcon : CheckIconGhost },
 ])
 
-/** 清除失效收藏曲目（真调用，成功后重载列表） */
+/** 清除失效收藏曲目：先取失效数量（GET purge-track-count）→ 有失效再执行清除（POST purge-track），按数量提示 */
 async function purgeUnavailable() {
     try {
-        await favoriteTrackApi.purgeTrack()
-        message.success('已清除失效曲目')
+        const { total } = await favoriteTrackApi.purgeTrackCount()
+        if (total > 0) {
+            // 计数接口只返回数量，真正删除走 purge-track（与 aside 的清除失效歌曲同一套配对写法）
+            await favoriteTrackApi.purgeTrack()
+            message.success(`已清除 ${total} 首失效歌曲`)
+        } else {
+            message.info('此列表没有失效歌曲')
+        }
         void loadFavorites()
     } catch (e) {
         message.error(e instanceof ApiError ? e.message : '操作失败，请重试')
     }
 }
 
+/**
+ * 随机播放：切到随机模式，并以随机首曲播放当前页面已拉取（含已翻页）的全部收藏曲目。
+ * store 的随机只在「下一曲」时乱序，故这里额外传入随机 start 保证首曲也是随机。
+ */
 function playShuffle() {
-    console.info('[favorites] shuffle play (pending player store)')
+    const list = tracks.value
+    if (!list.length) return
+    player.setPlayMode('random')
+    const start = Math.floor(Math.random() * list.length)
+    void player.playAll(list, start)
 }
 
 /* ==================== 取消收藏（收藏页语义：取消后从列表移除） ==================== */
@@ -259,19 +283,77 @@ function toggleSelectAll() {
     selectedIds.value = allSelected.value ? new Set() : new Set(tracks.value.map((t) => t.guid))
 }
 
+/** 当前选中的曲目（按列表顺序，供批量操作复用） */
+function selectedTracks(): Track[] {
+    const ids = selectedIds.value
+    return tracks.value.filter((t) => ids.has(t.guid))
+}
+
 function playSelected() {
     console.info(`[favorites] play selected: ${selectedCount.value} tracks`)
 }
 
+/** 多选「加入播放列表」：批量追加到当前播放队列末尾（store 内一次性 push，只持久化/提示一次） */
 function addSelectedToQueue() {
-    console.info(`[favorites] add selected to queue: ${selectedCount.value} tracks`)
+    const list = selectedTracks()
+    if (!list.length) return
+    player.addManyToQueue(list)
+    message.success('已加入播放列表')
 }
 
-function addSelectedToPlaylist() {
-    console.info(`[favorites] add selected to playlist: ${selectedCount.value} tracks`)
+/* 「添加到歌单」子菜单：复用右键/更多菜单的同一数据源与同一子项构建逻辑 */
+const multiPlaylistItems = computed<DropdownItem[]>(() => buildPlaylistChildren(playlistList.value))
+
+/** 打开歌单子菜单前刷新歌单列表（命中缓存则同步就绪，新建/删除后自动更新） */
+async function loadPlaylists() {
+    try {
+        await getCachedPlaylists()
+    } catch (e) {
+        console.error('[favorites] load playlists failed:', e)
+    }
+}
+
+/** 多选「添加到歌单」：新建歌单走公共弹窗入口；选中歌单则把选中曲目批量加入 */
+function onMultiPlaylistSelect(item: DropdownItem) {
+    if (item.key === 'createPlaylist') {
+        openPlaylistDialog()
+        return
+    }
+    if (item.key.startsWith('pl:')) {
+        const ids = selectedTracks().map((t) => t.guid)
+        if (!ids.length) return
+        void addTracksToPlaylist(item.key.slice(3), item.label, ids)
+    }
 }
 
 /* ==================== 更多菜单 / 右键菜单 ==================== */
+
+/** 歌曲信息弹窗状态（行「更多 → 歌曲信息」触发） */
+const infoOpen = ref(false)
+const infoTrack = ref<Track | null>(null)
+
+/**
+ * 处理公共能力（handleTrackMenuAction）未接管的动作：
+ * play → 在当前列表内播放；info → 打开歌曲信息弹窗；artist:<guid> → 跳转歌手详情。
+ * 其余（viewArtist 等）仅记录日志。
+ */
+function runFallbackAction(action: string, track: Track) {
+    if (action === 'play') {
+        playTrack(track)
+        return
+    }
+    if (action === 'info') {
+        infoTrack.value = track
+        infoOpen.value = true
+        return
+    }
+    if (action.startsWith('artist:')) {
+        const artistId = action.slice('artist:'.length)
+        if (artistId) void router.push({ name: 'home-artists-detail', params: { artistId } })
+        return
+    }
+    console.info(`[favorites] track menu action: ${action}`, track)
+}
 
 /** 更多按钮的菜单动作：取消收藏走「移出列表」语义，其余共享处理 */
 async function onMenuSelect(item: DropdownItem, track: Track) {
@@ -281,25 +363,17 @@ async function onMenuSelect(item: DropdownItem, track: Track) {
     }
     const handled = await handleTrackMenuAction(item, track)
     if (handled) return
-    if (item.key === 'play') {
-        playTrack(track)
-        return
-    }
-    console.info(`[favorites] track menu action: ${item.key}`, track)
+    runFallbackAction(item.key, track)
 }
 
 /** 右键菜单（TrackContextMenu 内部处理收藏/加歌单）上抛的动作 */
 function onTrackContextAction(payload: { action: string; track: Track }) {
-    if (payload.action === 'play') {
-        playTrack(payload.track)
-        return
-    }
     if (payload.action === 'favorite') {
         // 收藏页语义：取消收藏即从列表移除
         void onUnfavorite(payload.track)
         return
     }
-    console.info(`[favorites] track context action: ${payload.action}`, payload.track)
+    runFallbackAction(payload.action, payload.track)
 }
 
 const ctxMenu = ref({ open: false, x: 0, y: 0, track: null as Track | null })
@@ -452,7 +526,7 @@ function playTrack(track: Track) {
 .track-head,
 .track-row {
     display: grid;
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 72px 88px 72px 84px;
+    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 72px 88px 72px 84px;
     align-items: center;
     gap: 12px;
     padding: 0 12px;
@@ -460,7 +534,7 @@ function playTrack(track: Track) {
 
 .track-head.is-select-mode,
 .track-row.is-select-mode {
-    grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 48px 72px 88px 72px;
+    grid-template-columns: 48px minmax(160px, 2fr) minmax(120px, 1.4fr) 48px 72px 88px 72px;
 }
 
 .track-head {
