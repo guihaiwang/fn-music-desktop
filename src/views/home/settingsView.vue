@@ -48,19 +48,40 @@
                                     </button>
                                 </DropdownMenu>
                             </div>
-                            <div class="actions">
-                                <button type="button" class="ds-pill ds-pill--primary" :disabled="saving.server"
-                                    @click="saveServer">
-                                    {{ saving.server ? '保存中…' : '保存' }}
-                                </button>
+                            <div class="row">
+                                <div class="control">
+                                    <button type="button" class="ds-pill" @click="openLibraryDialog(null)">
+                                        <span v-html="PlusIcon"></span>添加文件夹</button>
+                                    <button type="button" class="ds-pill" :disabled="libBusy" @click="scanAllLibraries">
+                                        <span v-html="DashboardIcon"></span>扫描音乐库</button>
+                                </div>
+                                <div v-if="libLoading" class="loading">
+                                    <div class="skeleton-shimmer skeleton-row"></div>
+                                    <div class="skeleton-shimmer skeleton-row"></div>
+                                </div>
+                                <div v-else-if="denied.library" class="empty">当前账号没有权限管理共享库。</div>
+                                <div v-else-if="!libraries.length" class="empty">还没有音乐库，点击「添加音乐库」创建。</div>
+                                <div v-else class="list">
+                                    <div v-for="lib in dirs" :key="lib.path" class="lib-item">
+                                        <div class="cover">
+                                            <img src="../../assets/img/32dac72d917c1c74b2e013415e46c413-DoXAciVR.png"
+                                                alt="" />
+                                        </div>
+                                        <div class="info">
+                                            <div class="title">{{ lib.path.split('/').pop() }}</div>
+                                            <div class="path">{{ lib.path }}</div>
+                                        </div>
+                                        <div class="lib-control"></div>
+                                    </div>
+                                </div>
                             </div>
                         </template>
                     </section>
 
-                    <!-- ==================== 2. 用户设置（GET/POST /settings/user） ==================== -->
+                    <!-- ==================== 2. 个人设置（GET/POST /settings/user） ==================== -->
                     <section v-if="active === 'user'" class="section">
-                        <h2 class="section__title">用户设置</h2>
-                        <p class="section__desc">主题色与当前账号的默认共享库访问权限。</p>
+                        <h2 class="section__title">个人设置</h2>
+                        <p class="section__desc">主题色与密码。</p>
 
                         <div v-if="loading.user" class="loading">
                             <div class="skeleton-shimmer skeleton-row"></div>
@@ -68,6 +89,15 @@
                         </div>
                         <div v-else-if="denied.user" class="empty">当前账号没有权限查看用户设置。</div>
                         <template v-else>
+                            <div class="row">
+                                <div class="row__info">
+                                    <div class="row__title">密码</div>
+                                </div>
+                                <div class="swatches">
+                                    <button type="button" class="ds-pill" title="修改密码"
+                                        @click="onChangePasswordClick">修改密码</button>
+                                </div>
+                            </div>
                             <div class="row">
                                 <div class="row__info">
                                     <div class="row__title">主题色</div>
@@ -81,7 +111,7 @@
                                         @click="onAccentSelect(p.color)"></button>
                                 </div>
                             </div>
-                            <div class="row">
+                            <!-- <div class="row">
                                 <div class="row__info">
                                     <div class="row__title">默认共享库访问权限</div>
                                     <div class="row__desc">该账号创建的库（或新库）默认可见范围</div>
@@ -107,13 +137,7 @@
                                     </label>
                                     <div v-if="!accessCandidates.length" class="hint">暂无可选音乐库</div>
                                 </div>
-                            </div>
-                            <div class="actions">
-                                <button type="button" class="ds-pill ds-pill--primary" :disabled="saving.user"
-                                    @click="saveUserSettings">
-                                    {{ saving.user ? '保存中…' : '保存' }}
-                                </button>
-                            </div>
+                            </div> -->
                         </template>
                     </section>
 
@@ -123,14 +147,6 @@
                             <div>
                                 <h2 class="section__title">共享库与目录</h2>
                                 <p class="section__desc">扫描、重连与增删改音乐库（仅管理员）。</p>
-                            </div>
-                            <div class="section__tools">
-                                <button type="button" class="ds-pill" :disabled="libBusy" @click="scanAllLibraries">
-                                    <span class="pill-icon" v-html="RefreshIcon"></span><span>全量扫描</span>
-                                </button>
-                                <button type="button" class="ds-pill ds-pill--primary" @click="openLibraryDialog(null)">
-                                    <span class="pill-icon" v-html="PlusIcon"></span><span>添加音乐库</span>
-                                </button>
                             </div>
                         </div>
 
@@ -430,6 +446,9 @@
         <ConfirmDialog :open="confirmState.open" :title="confirmState.title" :description="confirmState.description"
             :confirm-text="confirmState.confirmText" :loading="confirmState.loading" @cancel="closeConfirm"
             @confirm="runConfirm" />
+
+        <!-- 修改密码弹窗（用户设置「修改密码」按钮） -->
+        <ChangePasswordDialog :open="showPasswordDialog" @close="showPasswordDialog = false" />
     </div>
 </template>
 
@@ -452,12 +471,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { settingsApi, sharedLibraryApi, userApi } from '../../api/music'
+import { appCenterApi, settingsApi, sharedLibraryApi, userApi } from '../../api/music'
 import { ApiError } from '../../api/http'
 import { ResCode } from '../../api/resCode'
 import type {
     MetadataPreference,
     MusicUser,
+    NasAuthedDir,
     ServerSettings,
     SharedLibrary,
     SharedLibraryAccess,
@@ -469,6 +489,7 @@ import { message } from '../../components/message/message'
 import Scrollbar from '../../components/Scrollbar.vue'
 import DropdownMenu, { type DropdownItem } from '../../components/DropdownMenu.vue'
 import ConfirmDialog from '../../components/confirmDialog.vue'
+import ChangePasswordDialog from '../../components/changePasswordDialog.vue'
 
 /* ==================== 图标（全部取自 src/assets/iconfont，?raw 内联 + v-html） ==================== */
 import DashboardIcon from '../../assets/iconfont/dashboard.svg?raw'
@@ -494,15 +515,15 @@ const auth = useAuthStore()
 /* ==================== 分组导航 ==================== */
 type GroupKey = 'server' | 'user' | 'library' | 'users' | 'cache' | 'about'
 
-const active = ref<GroupKey>('server')
+const active = ref<GroupKey>('user')
 
 /** 左侧分组：共享库 / 用户管理明确为管理员能力，非管理员直接隐藏（避免死入口） */
 const groups = computed<{ key: GroupKey; title: string; icon: string }[]>(() => {
     const list: { key: GroupKey; title: string; icon: string }[] = [
-        { key: 'server', title: '服务器设置', icon: DashboardIcon },
-        { key: 'user', title: '用户设置', icon: UserIcon },
+        { key: 'user', title: '个人设置', icon: UserIcon },
     ]
     if (auth.isAdmin) {
+        list.push({ key: 'server', title: '服务器设置', icon: DashboardIcon })
         list.push({ key: 'library', title: '共享库与目录', icon: LibraryIcon })
         list.push({ key: 'users', title: '用户管理', icon: UsersIcon })
     }
@@ -643,6 +664,14 @@ function onAccentSelect(color: string): void {
     setAccentColor(color)
 }
 
+/* ==================== 修改密码（弹窗见 changePasswordDialog.vue） ==================== */
+const showPasswordDialog = ref(false)
+
+/** 用户设置「修改密码」按钮：打开修改密码弹窗 */
+function onChangePasswordClick(): void {
+    showPasswordDialog.value = true
+}
+
 const ACCESS_MODE_OPTIONS: { key: SharedLibraryAccess['mode']; label: string }[] = [
     { key: 'all', label: '可访问全部库' },
     { key: 'partial', label: '仅部分库' },
@@ -735,6 +764,7 @@ async function saveUserSettings(): Promise<void> {
 const libraries = ref<SharedLibrary[]>([])
 const libLoading = ref(false)
 const libBusy = ref(false)
+const dirs = ref<NasAuthedDir[]>([])
 
 /** 加载音乐库列表（GET /shared-library/list） */
 async function loadLibraries(force = false): Promise<void> {
@@ -744,6 +774,21 @@ async function loadLibraries(force = false): Promise<void> {
     denied.library = false
     try {
         libraries.value = await sharedLibraryApi.list()
+        const res = await appCenterApi.authedDirList()
+        dirs.value = res.map(o => {
+            return {
+                ...o,
+                path: o.path.split('/').map((s, i) => {
+                    if (i == 1) {
+                        return s.replace('vol', '储存空间')
+                    }
+                    if (i == 2) {
+                        return o.uname
+                    }
+                    return s
+                }).join('/'),
+            }
+        })
         loaded.library = true
     } catch (e) {
         denied.library = isPermissionError(e)
@@ -1241,6 +1286,7 @@ function ensureLoaded(key: GroupKey): void {
     switch (key) {
         case 'server':
             void loadServer()
+            void loadLibraries()
             break
         case 'user':
             void loadUserSettings()
@@ -1402,6 +1448,7 @@ onMounted(() => {
 /* ==================== 设置项行 ==================== */
 .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 24px;
@@ -1409,6 +1456,14 @@ onMounted(() => {
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: var(--radius);
     background: rgba(255, 255, 255, 0.03);
+
+    .control {
+        width: 100%;
+        flex: 0 0 auto;
+        justify-content: flex-end;
+        display: flex;
+        gap: 10px;
+    }
 }
 
 .row--stack {
@@ -1658,6 +1713,44 @@ onMounted(() => {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    width: 100%;
+
+    .lib-item {
+        display: flex;
+        gap: 15px;
+        padding: 10px;
+        width: 100%;
+
+        .cover {
+            width: 44px;
+            height: 44px;
+
+            img {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+            }
+        }
+
+        .info {
+            display: flex;
+            flex-direction: column;
+
+            .title {
+                font-size: 14px;
+            }
+
+            .path {
+                font-size: 12px;
+                color: rgba(255, 255, 255, 0.5);
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                user-select: auto;
+                -webkit-user-select: auto;
+            }
+        }
+    }
 }
 
 .item {
@@ -1669,6 +1762,7 @@ onMounted(() => {
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: var(--radius);
     background: rgba(255, 255, 255, 0.03);
+
 }
 
 .item__main {

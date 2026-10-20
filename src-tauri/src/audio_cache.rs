@@ -17,7 +17,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use tauri::{AppHandle, Manager};
 
@@ -70,11 +70,7 @@ fn sanitize(raw: &str) -> String {
 
 /// 取（并确保存在）缓存目录
 pub fn dir_of(app: &AppHandle) -> Option<PathBuf> {
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .ok()?
-        .join(DIR_NAME);
+    let dir = app.path().app_cache_dir().ok()?.join(DIR_NAME);
     fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -134,11 +130,6 @@ fn entries(dir: &Path) -> Vec<(PathBuf, u64, SystemTime)> {
         out.push((path, meta.len(), mtime));
     }
     out
-}
-
-/// 已占用字节
-fn used_bytes(dir: &Path) -> u64 {
-    entries(dir).iter().map(|(_, size, _)| *size).sum()
 }
 
 /// LRU 淘汰：把总占用压到上限以内（最旧的先删）

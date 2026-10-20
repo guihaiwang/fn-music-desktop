@@ -73,9 +73,7 @@ mod imp {
                 eprintln!("[power] 创建电源断言失败（IOReturn {result:#010x}）");
             }
         } else if *id != 0 {
-            unsafe {
-                IOPMAssertionRelease(*id);
-            }
+            IOPMAssertionRelease(*id);
             *id = 0;
         }
     }

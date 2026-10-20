@@ -129,10 +129,20 @@ async function checkServer() {
 /**
  * 登录成功后的统一收尾：
  * 1. 写入会话（token + 登录接口返回的 user）
- * 2. 再拉一次 /user/me 补全用户信息（登录接口返回的 user 可能缺字段）
+ * 2. 缓存服务器信息到 localStorage（serverName）：不依赖输入框 change 事件，
+ *    回车提交 / SSO 登录等场景也能拿到最新值；失败不阻塞进入主页
+ * 3. 再拉一次 /user/me 补全用户信息（登录接口返回的 user 可能缺字段）
  */
 async function completeLogin(result: LoginResult) {
   auth.setSession(result.userToken, result.user)
+  void (async () => {
+    try {
+      const cfg = await getSysConfig()
+      auth.setServerName(cfg.serverName || "")
+    } catch {
+      /* 拉取失败保留既有缓存，不影响登录 */
+    }
+  })()
   try {
     const me = await getCurrentUser()
     if (me) auth.setSession(result.userToken, me)

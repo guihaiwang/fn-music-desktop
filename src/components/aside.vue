@@ -80,6 +80,7 @@
             @created="notifyPlaylistCreated" @saved="notifyPlaylistSaved" />
         <ConfirmDialog :open="showDeleteConfirm" title="删除歌单" :description="deleteDescription" confirm-text="删除"
             :loading="deleting" @cancel="showDeleteConfirm = false" @confirm="onDeleteConfirm" />
+        <ChangePasswordDialog :open="showPasswordDialog" @close="showPasswordDialog = false" />
     </div>
 </template>
 
@@ -104,6 +105,7 @@ import { message } from './message/message'
 import DropdownMenu, { type DropdownItem } from './DropdownMenu.vue'
 import AddPlaylist from './addPlaylist.vue'
 import ConfirmDialog from './confirmDialog.vue'
+import ChangePasswordDialog from './changePasswordDialog.vue'
 import Scrollbar from './Scrollbar.vue'
 import Left from '../assets/iconfont/left.svg?raw'
 import Right from '../assets/iconfont/right.svg?raw'
@@ -123,7 +125,10 @@ const isPinned = ref(false)
 
 const LogoutIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`
 
+const PasswordIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`
+
 const userItems: DropdownItem[] = [
+    { key: 'change-password', label: '修改密码', icon: PasswordIcon },
     { key: 'logout', label: '退出登录', icon: LogoutIcon, danger: true },
 ]
 
@@ -317,7 +322,14 @@ onBeforeUnmount(() => {
     stopPinPolling()
 })
 
+/* ==================== 修改密码 ==================== */
+const showPasswordDialog = ref(false)
+
 async function onUserSelect(item: DropdownItem) {
+    if (item.key === 'change-password') {
+        showPasswordDialog.value = true
+        return
+    }
     if (item.key !== 'logout') return
     try {
         await logout()

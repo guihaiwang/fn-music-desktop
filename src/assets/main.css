@@ -33,6 +33,8 @@
 * {
   box-sizing: border-box;
   position: relative;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* 主题变量统一挂 :root（避免 body 同选择器覆盖运行时在 html 上修改的变量，
