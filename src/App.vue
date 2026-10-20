@@ -37,7 +37,7 @@ onMounted(async () => {
         </svg>
       </button>
       <button id="snap-btn" title="最大化">
-        <template v-if="isMaximized">
+        <template v-if="!isMaximized">
           <svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
             <rect x="3" y="3" width="10" height="10" rx="1" stroke="currentColor" stroke-width="1.5" fill="none" />
           </svg>

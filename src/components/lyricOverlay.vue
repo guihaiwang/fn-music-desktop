@@ -14,7 +14,12 @@
                     <div class="lyric-side">
                         <span class="lyric-cover">
                             <img v-if="cover" :src="cover" alt="" draggable="false" />
-                            <span v-else class="lyric-cover-fallback" v-html="DefaultSongIcon"></span>
+                            <!-- 无封面：风格页黑胶组合（黑胶底图 + 随机四色圆片），播放时持续旋转 -->
+                            <span v-else class="lyric-vinyl" :class="{ 'is-spinning': player.playing }"
+                                aria-hidden="true">
+                                <img class="lyric-vinyl-img" :src="VinylImg" alt="" draggable="false" />
+                                <img class="lyric-vinyl-label" :src="discSrc" alt="" draggable="false" />
+                            </span>
                         </span>
                         <div class="lyric-info">
                             <span class="lyric-title" :title="title">{{ title }}</span>
@@ -134,9 +139,24 @@ import PrevIcon from '../assets/iconfont/prev.svg?raw'
 import NextIcon from '../assets/iconfont/next.svg?raw'
 import SoundIcon from '../assets/iconfont/sound.svg?raw'
 import MuteIcon from '../assets/iconfont/mute.svg?raw'
-import DefaultSongIcon from '../assets/iconfont/defaultSong.svg?raw'
 import FavoriteIcon from '../assets/iconfont/favorite.svg?raw'
 import UnFavoriteIcon from '../assets/iconfont/unfavorite.svg?raw'
+
+/* 无封面占位：复用风格页的黑胶素材（黑胶底图 + 四色圆片） */
+import VinylImg from '../assets/img/e3ba714b9dea4d46515e0d34d1308a90-DQVsBSpq.png'
+import DiscRed from '../assets/img/7188f0e79ea10876037c79c6f87299a9-Cgw5lzRX.png'
+import DiscYellow from '../assets/img/8fd296947e4ebe29c5de73e228014328-2Lf-pfop.png'
+import DiscBlue from '../assets/img/fe6b399e8b335321f01045478088622f-B5vQbi9w.png'
+import DiscPurple from '../assets/img/30feaf73b7affe92b1ad89163ee3c61e-B771vOZJ.png'
+
+const DISCS = [DiscRed, DiscYellow, DiscBlue, DiscPurple]
+
+/** 用 guid 做稳定 hash：同一首歌在播放期间圆片颜色不变（切歌才重新随机） */
+function hashGuid(guid: string): number {
+    let h = 0
+    for (let i = 0; i < guid.length; i++) h = (h * 31 + guid.charCodeAt(i)) | 0
+    return Math.abs(h)
+}
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void }>()
@@ -167,6 +187,9 @@ async function loadCover(): Promise<void> {
         cover.value = url
     }
 }
+
+/** 无封面时随机（按 guid 稳定）选取的圆片：同一首歌播放期间不变 */
+const discSrc = computed(() => DISCS[hashGuid(player.current?.guid ?? '') % DISCS.length])
 
 function toggleFavorite(track: Track | null): void {
     if (!track) return
@@ -427,7 +450,7 @@ onBeforeUnmount(() => {
 .lyric-overlay {
     position: fixed;
     inset: 0;
-    z-index: 1000;
+    z-index: 899;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -445,14 +468,14 @@ onBeforeUnmount(() => {
     top: 0;
     left: 0;
     right: 0;
-    height: 40px;
+    height: 35px;
     z-index: 900;
 }
 
 /* 左上角关闭按钮（down.svg），位于拖动区之下 */
 .lyric-close {
     position: absolute;
-    top: 40px;
+    top: 35px;
     left: 24px;
     z-index: 2;
     display: flex;
@@ -512,20 +535,54 @@ onBeforeUnmount(() => {
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
-.lyric-cover img {
+.lyric-cover img:not(.lyric-vinyl-label,.lyric-vinyl-img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
 
-.lyric-cover-fallback {
-    display: inline-flex;
-    color: rgba(255, 255, 255, 0.3);
+/* 无封面占位：黑胶底图 + 居中圆片，播放时持续旋转（暂停时停下） */
+.lyric-vinyl {
+    position: absolute;
+    inset: 0;
+    animation: lyric-vinyl-spin 12s linear infinite;
+    animation-play-state: paused;
 }
 
-.lyric-cover-fallback svg {
-    width: 48px;
-    height: 48px;
+.lyric-vinyl.is-spinning {
+    animation-play-state: running;
+}
+
+.lyric-vinyl-img {
+    position: absolute;
+    inset: 0;
+    width: 80%;
+    height: 80%;
+    object-fit: contain;
+    top: 50%;
+        left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.lyric-vinyl-label {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 40%;
+    height: 40%;
+    border-radius: 999px;
+    object-fit: cover;
+    transform: translate(-50%, -50%);
+}
+
+@keyframes lyric-vinyl-spin {
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .lyric-info {

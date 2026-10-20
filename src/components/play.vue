@@ -6,7 +6,7 @@
                 <img v-if="cover" :src="cover" alt="" draggable="false" />
                 <span v-else class="np-cover-fallback" v-html="DefaultSongIcon"></span>
                 <!-- hover 遮罩：split 图标，点击打开全屏歌词 -->
-                <span class="np-cover-hover"><span class="icon-slot" v-html="SplitIcon"></span></span>
+                <span class="np-cover-hover"><span v-html="SplitIcon"></span></span>
             </span>
             <span class="np-info">
                 <span class="np-title" :title="title">{{ title }}</span>
@@ -36,10 +36,10 @@
                 <button type="button" class="ctrl-btn" aria-label="下一首" tabindex="-1" @click="player.next()">
                     <span class="icon-slot" v-html="NextIcon"></span>
                 </button>
-                <button type="button" class="ctrl-btn ctrl-btn--lyric" aria-label="歌词" title="歌词" tabindex="-1"
+                <!-- <button type="button" class="ctrl-btn ctrl-btn--lyric" aria-label="歌词" title="歌词" tabindex="-1"
                     @click="lyricOpen = true">
                     <span class="icon-slot">词</span>
-                </button>
+                </button> -->
                 <button v-if="!player.roamMode" type="button" class="ctrl-btn" aria-label="播放列表" title="播放列表"
                     tabindex="-1" data-playlist-toggle @click="queueOpen = !queueOpen">
                     <span class="icon-slot" v-html="List1Icon"></span>
@@ -256,7 +256,6 @@ onMounted(() => {
     object-fit: cover;
 }
 
-/* hover 遮罩：split 图标，点击打开全屏歌词 */
 .np-cover-hover {
     position: absolute;
     inset: 0;
@@ -269,6 +268,7 @@ onMounted(() => {
     opacity: 0;
     transition: opacity 0.15s;
     cursor: pointer;
+    font-size: 24px;
 }
 
 .np-cover:hover .np-cover-hover {

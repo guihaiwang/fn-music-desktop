@@ -419,6 +419,15 @@ export const usePlayerStore = defineStore("player", () => {
     duration.value = 0
   }
 
+  /* 登出（手动退出 / 401 鉴权失效 notifyUnauthorized）→ 停止播放并清空队列。
+     未登录启动时不会触发（非 immediate），即使触发也是空队列的无害 no-op。 */
+  watch(
+    () => auth.isLoggedIn,
+    (loggedIn) => {
+      if (!loggedIn) clearQueue()
+    },
+  )
+
   async function seekTo(secs: number): Promise<void> {
     position.value = secs
     invokeSafe(playerSeek(secs))

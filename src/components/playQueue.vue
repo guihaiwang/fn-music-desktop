@@ -17,26 +17,30 @@
             </span>
         </div>
 
-        <!-- 队列列表 -->
-        <Scrollbar v-if="player.queue.length" class="pq-scroll">
-            <div class="pq-list">
-                <div v-for="(t, i) in player.queue" :key="`${t.guid}-${i}`" class="pq-row"
-                    :class="{ 'is-current': i === player.index }" :data-index="i" @click="player.playAt(i)"
-                    @contextmenu.prevent="openRowMenu($event, t, i)">
-                    <span class="pq-cover">
-                        <img v-if="covers[t.guid]" :src="covers[t.guid]" alt="" draggable="false" loading="lazy" />
-                        <span v-else class="pq-cover-fallback" v-html="DefaultSongIcon"></span>
-                        <span class="pq-cover-play" aria-hidden="true" v-html="PlayIcon"></span>
-                    </span>
-                    <span class="pq-info">
-                        <span class="pq-name" :title="t.title">{{ t.title }}</span>
-                        <span class="pq-artists" :title="fmtArtists(t)">{{ fmtArtists(t) }}</span>
-                    </span>
-                    <span class="pq-duration">{{ fmtDuration(t.duration) }}</span>
-                    <button type="button" class="pq-remove" :aria-label="`从播放列表移除 ${t.title}`" tabindex="-1"
-                        @click.stop="player.removeAt(i)">
-                        <span class="icon-slot" v-html="DeleteIcon"></span>
-                    </button>
+        <!-- 队列列表（虚拟滚动：只渲染可视窗口内的行 + 绝对定位行槽） -->
+        <Scrollbar v-if="player.queue.length" ref="scrollbarRef" class="pq-scroll" @scroll="onScroll">
+            <div class="pq-list" :style="{ height: `${totalHeight}px` }">
+                <div v-for="item in windowItems" :key="`${item.track.guid}-${item.index}`" class="pq-row-slot"
+                    :style="{ transform: `translateY(${item.top}px)` }">
+                    <div class="pq-row" :class="{ 'is-current': item.index === player.index }" :data-index="item.index"
+                        @click="player.playAt(item.index)"
+                        @contextmenu.prevent="openRowMenu($event, item.track, item.index)">
+                        <span class="pq-cover">
+                            <img v-if="covers[item.track.guid]" :src="covers[item.track.guid]" alt="" draggable="false"
+                                loading="lazy" />
+                            <span v-else class="pq-cover-fallback" v-html="DefaultSongIcon"></span>
+                            <span class="pq-cover-play" aria-hidden="true" v-html="PlayIcon"></span>
+                        </span>
+                        <span class="pq-info">
+                            <span class="pq-name" :title="item.track.title">{{ item.track.title }}</span>
+                            <span class="pq-artists" :title="fmtArtists(item.track)">{{ fmtArtists(item.track) }}</span>
+                        </span>
+                        <span class="pq-duration">{{ fmtDuration(item.track.duration) }}</span>
+                        <button type="button" class="pq-remove" :aria-label="`从播放列表移除 ${item.track.title}`"
+                            tabindex="-1" @click.stop="player.removeAt(item.index)">
+                            <span class="icon-slot" v-html="DeleteIcon"></span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </Scrollbar>
@@ -56,8 +60,10 @@
  * - 头部：标题 + 数量 ｜ 播放模式（顺序/列表循环/单曲循环）/ 清空 / 关闭
  * - 行：封面（当前曲 hover 浮现播放钮）+ 歌名 + 歌手 + 时长；点击切歌
  * - 右键菜单：播放 / 添加到收藏 / 添加到歌单（子菜单，走歌单缓存）/ 从播放列表移除
+ * - **虚拟滚动**：内部滚动，仅渲染可视窗口内的行（固定行高 56px，上下各 overscan 6 行），
+ *   队列上千首也保持顺滑
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlayerStore } from '../stores/player'
 import { fetchCoverUrl, COVER_SIZE, getCachedPlaylists } from '../api/music'
 import Scrollbar from './Scrollbar.vue'
@@ -108,6 +114,68 @@ watch(
 onBeforeUnmount(() => {
     document.removeEventListener('pointerdown', onOutsidePointerDown, true)
 })
+
+/* ==================== 虚拟滚动 ====================
+   固定行高 + 只渲染可视窗口内的行（绝对定位 translateY 行槽），上下各 overscan 6 行，
+   队列上千首也只维护可视窗口那一小段 DOM。
+   PAD 为上下留白，对齐原 .pq-list 的 8px padding。 */
+const ROW_H = 56
+const PAD = 8
+const OVERSCAN = 6
+
+const scrollbarRef = ref<InstanceType<typeof Scrollbar> | null>(null)
+const scrollTop = ref(0)
+const viewportH = ref(400)
+let ro: ResizeObserver | null = null
+
+/** 读取滚动容器可视高度（队列/窗口尺寸变化时重测） */
+function refreshViewport(): void {
+    const el = scrollbarRef.value?.$el as HTMLElement | undefined
+    if (el) viewportH.value = el.clientHeight || 400
+}
+
+/** 观测滚动容器尺寸（Scrollbar 由 v-if 控制，队列由空变非空时才挂载，需在其出现后再观测） */
+function observe_viewport(): void {
+    ro?.disconnect()
+    ro = null
+    const el = scrollbarRef.value?.$el as HTMLElement | undefined
+    if (!el) return
+    refreshViewport()
+    if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(refreshViewport)
+        ro.observe(el)
+    }
+}
+
+onMounted(() => void nextTick(observe_viewport))
+watch(() => player.queue.length > 0, () => void nextTick(observe_viewport))
+
+onBeforeUnmount(() => {
+    ro?.disconnect()
+    ro = null
+})
+
+function onScroll(pos: { scrollTop: number }): void {
+    scrollTop.value = pos.scrollTop
+}
+
+const startIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / ROW_H) - OVERSCAN))
+const endIndex = computed(() =>
+    Math.min(player.queue.length, Math.ceil((scrollTop.value + viewportH.value) / ROW_H) + OVERSCAN),
+)
+
+/** 可视窗口内的行：{ 曲目, 队列原始 index, translateY 偏移 } */
+const windowItems = computed(() => {
+    const rows: { track: Track; index: number; top: number }[] = []
+    for (let i = startIndex.value; i < endIndex.value; i++) {
+        const track = player.queue[i]
+        if (track) rows.push({ track, index: i, top: PAD + i * ROW_H })
+    }
+    return rows
+})
+
+/** 虚拟内容总高：全部行高 + 上下留白 */
+const totalHeight = computed(() => player.queue.length * ROW_H + PAD * 2)
 
 /* ==================== 封面加载 ==================== */
 
@@ -211,7 +279,7 @@ function fmtDuration(ms: number): string {
 <style scoped>
 .play-queue {
     position: fixed;
-    top: 56px;
+    top: 55px;
     right: 0;
     bottom: 85px;
     z-index: 60;
@@ -330,17 +398,26 @@ function fmtDuration(ms: number): string {
     min-height: 0;
 }
 
+/* 虚拟内容层：高度由内联样式给出（全部行高 + 上下留白），行槽绝对定位 */
 .pq-list {
-    display: flex;
-    flex-direction: column;
-    padding: 8px;
+    position: relative;
+}
+
+/* 虚拟行槽：绝对定位 + translateY；左右各内缩 8px（对齐原列表的 8px padding） */
+.pq-row-slot {
+    position: absolute;
+    top: 0;
+    left: 8px;
+    right: 8px;
+    height: 56px;
 }
 
 .pq-row {
     display: flex;
+    height: 56px;
     align-items: center;
     gap: 12px;
-    padding: 8px 12px;
+    padding: 0 12px;
     border-radius: 10px;
     cursor: pointer;
     transition: background-color 0.15s;

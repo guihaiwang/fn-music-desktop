@@ -136,14 +136,6 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            main_window.on_window_event(move |event| match event {
-                WindowEvent::CloseRequested { api, .. } => {
-                    api.prevent_close();
-                    let _ = &window.hide();
-                }
-                _ => {}
-            });
-
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

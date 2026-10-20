@@ -10,7 +10,7 @@
  *   （对齐原版菜单：播放/下一首播放/加入播放列表/收藏/添加到歌单/查看专辑/查看歌手/歌曲信息）
  * - 播放类动作暂为占位（待播放器 store 接入），收藏走 favoriteTrackApi 真实切换
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, nextTick, ref, watch } from "vue"
 import { fetchCoverUrl, COVER_SIZE, favoriteTrackApi } from "../api/music"
 import { ApiError } from "../api/http"
 import { message } from "./message/message"
@@ -69,35 +69,6 @@ function fmtArtists(t: Track): string {
   const names = (t.artists ?? []).map((a) => a.name).filter(Boolean)
   return names.length ? names.join(" / ") : "-"
 }
-
-/* ==================== 列数自适应（原版 Qe 的 t() 逻辑，按需求钳 2-4 列） ==================== */
-
-const listRef = ref<HTMLElement | null>(null)
-/** 列数：min(4, max(2, floor((宽+8)/318)))，随容器宽度 2-4 列 */
-const cols = ref(2)
-const rows = computed(() => Math.max(1, Math.ceil(props.tracks.length / cols.value)))
-
-let resizeObserver: ResizeObserver | null = null
-
-function updateCols() {
-  const el = listRef.value
-  if (!el) return
-  const next = Math.min(4, Math.max(2, Math.floor((el.clientWidth + 8) / 318)))
-  if (next !== cols.value) cols.value = next
-}
-
-onMounted(() => {
-  if (listRef.value && typeof ResizeObserver !== "undefined") {
-    resizeObserver = new ResizeObserver(updateCols)
-    resizeObserver.observe(listRef.value)
-  }
-  updateCols()
-})
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-})
 
 /* ==================== 收藏切换（乐观更新 + 失败回滚） ==================== */
 
@@ -181,10 +152,7 @@ function onRowMenuSelect(item: DropdownItem) {
 </script>
 
 <template>
-  <div ref="listRef" class="track-list" :style="{
-    gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-    gridTemplateRows: `repeat(${rows}, 60px)`,
-  }">
+  <div ref="listRef" class="track-list">
     <div v-for="t in tracks" :key="t.guid" class="track-row ds-play-host" @click="onPlay(t)">
       <span class="track-cover-wrap">
         <img v-if="coverOf(t)" :src="coverOf(t)" alt="" class="track-cover" loading="lazy" decoding="async"
@@ -224,8 +192,6 @@ function onRowMenuSelect(item: DropdownItem) {
 </template>
 
 <style scoped>
-/* 原版 Qe：列优先 grid；列数/行数由 script 按容器宽度计算（内联样式） */
-/* 单例菜单锚点：不占 grid 格（弹层 Teleport 到 body） */
 .row-menu-singleton {
   position: absolute;
   width: 0;
@@ -235,12 +201,11 @@ function onRowMenuSelect(item: DropdownItem) {
 
 .track-list {
   display: grid;
-  grid-auto-flow: column;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  /* gap: 8px; */
 }
 
 .track-row {
-  position: relative;
   display: flex;
   height: 60px;
   min-width: 0;
@@ -259,7 +224,6 @@ function onRowMenuSelect(item: DropdownItem) {
 /* ==================== 封面 + hover 播放钮 ==================== */
 
 .track-cover-wrap {
-  position: relative;
   width: 40px;
   height: 40px;
   flex-shrink: 0;
@@ -335,16 +299,10 @@ function onRowMenuSelect(item: DropdownItem) {
 /* ==================== hover 行尾操作区（原版 actionNode：收藏 + 更多） ==================== */
 
 .track-actions {
-  position: absolute;
-  right: 10px;
-  top: 0;
   height: 100%;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-left: 24px;
-  /* 底色渐隐衔接行 hover 背景，避免遮住时长文字时生硬 */
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 26%);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s;
