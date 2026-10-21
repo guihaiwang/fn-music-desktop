@@ -534,7 +534,7 @@ const groups = computed<{ key: GroupKey; title: string; icon: string }[]>(() => 
 
 /* ==================== 加载/保存/无权限状态 ==================== */
 const loading = reactive({ server: false, user: false })
-const saving = reactive({ server: false, user: false })
+// const saving = reactive({ server: false, user: false })
 const denied = reactive({ server: false, user: false, library: false, users: false })
 /** 各分组是否已成功加载过（切回时不重复请求） */
 const loaded = reactive({ server: false, user: false, library: false, users: false, cache: false })
@@ -618,24 +618,24 @@ function onLangSelect(item: DropdownItem): void {
     serverForm.lang = item.key
 }
 
-/** 保存服务器设置（POST /settings/server） */
-async function saveServer(): Promise<void> {
-    if (saving.server) return
-    if (!serverForm.name.trim()) {
-        message.error('服务器名称不能为空')
-        return
-    }
-    saving.server = true
-    try {
-        await settingsApi.serverUpdate({ name: serverForm.name.trim(), lang: serverForm.lang })
-        message.success('服务器设置已保存')
-        auth.setServerName(serverForm.name.trim())
-    } catch (e) {
-        message.error(e instanceof Error ? e.message : '保存服务器设置失败')
-    } finally {
-        saving.server = false
-    }
-}
+// /** 保存服务器设置（POST /settings/server） */
+// async function saveServer(): Promise<void> {
+//     if (saving.server) return
+//     if (!serverForm.name.trim()) {
+//         message.error('服务器名称不能为空')
+//         return
+//     }
+//     saving.server = true
+//     try {
+//         await settingsApi.serverUpdate({ name: serverForm.name.trim(), lang: serverForm.lang })
+//         message.success('服务器设置已保存')
+//         auth.setServerName(serverForm.name.trim())
+//     } catch (e) {
+//         message.error(e instanceof Error ? e.message : '保存服务器设置失败')
+//     } finally {
+//         saving.server = false
+//     }
+// }
 
 /* ==================== 2. 用户设置 ==================== */
 const accessMode = ref<SharedLibraryAccess['mode']>('all')
@@ -678,17 +678,17 @@ const ACCESS_MODE_OPTIONS: { key: SharedLibraryAccess['mode']; label: string }[]
     { key: 'none', label: '不可访问' },
 ]
 
-const accessModeLabel = computed(
-    () => ACCESS_MODE_OPTIONS.find((o) => o.key === accessMode.value)?.label ?? accessMode.value,
-)
+// const accessModeLabel = computed(
+//     () => ACCESS_MODE_OPTIONS.find((o) => o.key === accessMode.value)?.label ?? accessMode.value,
+// )
 
-const accessModeItems = computed<DropdownItem[]>(() =>
-    ACCESS_MODE_OPTIONS.map((o) => ({
-        key: o.key,
-        label: o.label,
-        icon: o.key === accessMode.value ? CheckIcon : CheckIconGhost,
-    })),
-)
+// const accessModeItems = computed<DropdownItem[]>(() =>
+//     ACCESS_MODE_OPTIONS.map((o) => ({
+//         key: o.key,
+//         label: o.label,
+//         icon: o.key === accessMode.value ? CheckIcon : CheckIconGhost,
+//     })),
+// )
 
 /** 拉取可访问库候选（响应未带 sharedLibraries 时用库列表兜底；失败仅表示无候选） */
 async function ensureAccessCandidates(): Promise<void> {
@@ -722,43 +722,43 @@ async function loadUserSettings(): Promise<void> {
     }
 }
 
-/** 切换默认访问模式（切到 partial 时补拉候选库列表） */
-function onAccessModeSelect(item: DropdownItem): void {
-    accessMode.value = item.key as SharedLibraryAccess['mode']
-    if (accessMode.value === 'partial') void ensureAccessCandidates()
-}
+// /** 切换默认访问模式（切到 partial 时补拉候选库列表） */
+// function onAccessModeSelect(item: DropdownItem): void {
+//     accessMode.value = item.key as SharedLibraryAccess['mode']
+//     if (accessMode.value === 'partial') void ensureAccessCandidates()
+// }
 
-/** 勾选/取消某个可访问库 */
-function toggleAccessGuid(guid: string): void {
-    const next = [...accessGuids.value]
-    const idx = next.indexOf(guid)
-    if (idx === -1) next.push(guid)
-    else next.splice(idx, 1)
-    accessGuids.value = next
-}
+// /** 勾选/取消某个可访问库 */
+// function toggleAccessGuid(guid: string): void {
+//     const next = [...accessGuids.value]
+//     const idx = next.indexOf(guid)
+//     if (idx === -1) next.push(guid)
+//     else next.splice(idx, 1)
+//     accessGuids.value = next
+// }
 
-/** 保存用户设置（POST /settings/user） */
-async function saveUserSettings(): Promise<void> {
-    if (saving.user) return
-    if (accessMode.value === 'partial' && accessGuids.value.length === 0) {
-        message.warning('「仅部分库」模式下请至少勾选一个音乐库')
-        return
-    }
-    saving.user = true
-    try {
-        await settingsApi.userUpdate({
-            defaultSharedLibraryAccess: {
-                mode: accessMode.value,
-                guids: accessMode.value === 'partial' ? accessGuids.value : [],
-            },
-        })
-        message.success('用户设置已保存')
-    } catch (e) {
-        message.error(e instanceof Error ? e.message : '保存用户设置失败')
-    } finally {
-        saving.user = false
-    }
-}
+// /** 保存用户设置（POST /settings/user） */
+// async function saveUserSettings(): Promise<void> {
+//     if (saving.user) return
+//     if (accessMode.value === 'partial' && accessGuids.value.length === 0) {
+//         message.warning('「仅部分库」模式下请至少勾选一个音乐库')
+//         return
+//     }
+//     saving.user = true
+//     try {
+//         await settingsApi.userUpdate({
+//             defaultSharedLibraryAccess: {
+//                 mode: accessMode.value,
+//                 guids: accessMode.value === 'partial' ? accessGuids.value : [],
+//             },
+//         })
+//         message.success('用户设置已保存')
+//     } catch (e) {
+//         message.error(e instanceof Error ? e.message : '保存用户设置失败')
+//     } finally {
+//         saving.user = false
+//     }
+// }
 
 /* ==================== 3. 共享库与目录（管理员） ==================== */
 const libraries = ref<SharedLibrary[]>([])
