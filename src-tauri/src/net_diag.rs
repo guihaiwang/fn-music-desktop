@@ -44,8 +44,11 @@ fn build_client(danger: bool, hops: Arc<Mutex<Vec<String>>>) -> reqwest::Client 
             if attempt.previous().len() > 10 {
                 attempt.error("重定向超过 10 次")
             } else {
-                hops.lock().unwrap()
-                    .push(format!("{} {}", attempt.status().as_u16(), attempt.url()));
+                hops.lock().unwrap().push(format!(
+                    "{} {}",
+                    attempt.status().as_u16(),
+                    attempt.url()
+                ));
                 attempt.follow()
             }
         }));

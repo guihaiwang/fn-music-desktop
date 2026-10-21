@@ -27,7 +27,7 @@ pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "windows")]
     let builder = builder.plugin(
         tauri_plugin_snap_layout::init()

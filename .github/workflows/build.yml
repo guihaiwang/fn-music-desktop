@@ -1,0 +1,61 @@
+name: 'publish'
+
+on:
+  push:
+    branches:
+    - release
+
+# 此工作流将在每次推送到 `release` 分支时触发，以创建或更新 GitHub 发布，构建您的应用程序，并将工件上传到release
+
+jobs:
+  publish-tauri:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: 'macos-latest' # for Arm based macs (M1 and above).
+          args: '--target aarch64-apple-darwin'
+        - platform: 'macos-latest' # for Intel based macs.
+          args: '--target x86_64-apple-darwin'
+        - platform: 'ubuntu-22.04'
+          args: ''
+        - platform: 'windows-latest'
+          args: ''
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: setup node
+      uses: actions/setup-node@v4
+      with:
+        node-version: lts/*
+
+    - name: install Rust stable
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        # 那些目标只在 macOS 运行器上使用，所以它放在一个 `if` 中，以稍微加快 Windows 和 Linux 的构建速度.
+        targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+    - name: install dependencies (ubuntu only)
+      if: matrix.platform == 'ubuntu-22.04' # 这必须与上面定义的平台值匹配.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+    - name: install frontend dependencies
+      run: pnpm install # 根据你使用的，将此更改为 npm、pnpm 或 bun.
+
+    - uses: tauri-apps/tauri-action@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+      with:
+        tagName: fn-music-desktop-v__VERSION__ # 该操作会自动将 VERSION 替换为应用版本.
+        releaseName: 'fn-music-desktop v__VERSION__'
+        releaseBody: '查看资产以下载此版本并安装.'
+        releaseDraft: false
+        prerelease: false
+        args: ${{ matrix.args }}
