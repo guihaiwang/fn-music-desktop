@@ -102,6 +102,8 @@ router.beforeEach(async (to) => {
     return true
   }
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
+    // 设置页属于登录后功能：未登录直接访问时给出明确提示（含托盘「设置」跳转场景）
+    if (to.name === "home-settings") message.warning("请登录后访问")
     return { name: "login" }
   }
   if (to.name === "login" && auth.isLoggedIn) {
