@@ -9,6 +9,7 @@ import type { LoginResult } from "../api/types"
 import { getDeviceId } from "../utils/device"
 import { message } from "../components/message/message"
 import AuthBackground from "../components/AuthBackground.vue"
+import ServerDiscoveryDialog from "../components/serverDiscoveryDialog.vue"
 import appIconUrl from "../assets/logo.png"
 import introDiscUrl from "../assets/intro-disc.png"
 
@@ -97,6 +98,8 @@ const showPassword = ref(false)
 const submitting = ref(false)
 const ssoWaiting = ref(false)
 const showForgot = ref(false)
+/** 局域网服务器发现弹窗显隐 */
+const showDiscover = ref(false)
 
 let unlistenSso: UnlistenFn | null = null
 let unlistenSsoClosed: UnlistenFn | null = null
@@ -124,6 +127,15 @@ async function checkServer() {
   } catch (e) {
     message.error(e instanceof Error ? e.message : String(e))
   }
+}
+
+/**
+ * 发现弹窗选中服务器：把地址回填到输入框并关闭弹窗。
+ * 仅回填，不自动发起登录（登录仍由用户主动提交）。
+ */
+function onServerSelected(url: string): void {
+  serverInput.value = url
+  showDiscover.value = false
 }
 
 /**
@@ -294,7 +306,10 @@ onUnmounted(() => {
             <form class="auth-login-form auth-form-stack" @submit.prevent="submitPasswordLogin">
               <div class="auth-form-group auth-reveal">
                 <div class="auth-input-wrapper auth-input-wrapper--server">
-                  <label for="server">NAS服务器地址</label>
+                  <div class="auth-label-row">
+                    <label for="server">NAS服务器地址</label>
+                    <button type="button" class="auth-discover-link" @click="showDiscover = true">发现局域网服务器</button>
+                  </div>
                   <input id="server" v-model="serverInput" type="text" placeholder="IP地址、域名或FN ID" spellcheck="false"
                     autocomplete="url" @change="checkServer" />
                 </div>
@@ -397,6 +412,9 @@ onUnmounted(() => {
         </button>
       </div>
     </transition>
+
+    <!-- 局域网服务器发现弹窗：选中后回填地址栏 -->
+    <ServerDiscoveryDialog :open="showDiscover" @close="showDiscover = false" @select="onServerSelected" />
   </div>
 </template>
 
@@ -427,6 +445,33 @@ onUnmounted(() => {
   height: 100%;
   flex-direction: column;
   justify-content: center;
+}
+
+/* 服务器地址 label 行：左侧 label，右侧「发现局域网服务器」入口 */
+.auth-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-discover-link {
+  flex: none;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--auth-text-secondary);
+  cursor: pointer;
+  transition: color 0.18s;
+}
+
+.auth-discover-link:hover {
+  color: var(--auth-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .auth-panel-title {

@@ -4,13 +4,11 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
-use tauri_plugin_window_state::AppHandleExt;
-
-pub mod sso {
-    pub mod sso_win;
-}
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 pub mod audio_cache;
+/// 局域网服务器发现（mDNS `_trim_music._tcp`）
+pub mod discovery;
 pub mod dns;
 pub mod nas_http;
 pub mod nas_image;
@@ -20,6 +18,7 @@ pub mod player;
 pub mod power;
 /// FN Connect 中继准入 cookie（mode=relay）的探测、缓存与自动写入
 pub mod relay;
+pub mod sso_win;
 /// 服务器任务列表（/task/list）每 10s 轮询，结果推给前端（骨架，响应结构待确认）
 pub mod task_poll;
 
@@ -144,12 +143,11 @@ pub fn run() {
             main_window.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    // 关闭按钮只隐藏到托盘，不会触发 RunEvent::Exit，
-                    // 因此这里主动落盘一次，避免用户关机/结束进程时丢失窗口位置与尺寸
-                    let _ = window
-                        .app_handle()
-                        .save_window_state(tauri_plugin_window_state::StateFlags::all());
+                    // 关闭按钮只隐藏到托盘，不会触发 RunEvent::Exit
                     let _ = &window.hide();
+                }
+                WindowEvent::Resized(_) => {
+                    let _ = window.app_handle().save_window_state(StateFlags::all());
                 }
                 _ => {}
             });
@@ -157,10 +155,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            sso::sso_win::open_sso_login,
-            sso::sso_win::close_sso_login,
+            sso_win::open_sso_login,
+            sso_win::close_sso_login,
             dns::nas_resolve,
             nas_http::nas_http,
+            discovery::discover_servers,
             audio_cache::cache_stats,
             audio_cache::cache_set_limit,
             audio_cache::cache_clear,
