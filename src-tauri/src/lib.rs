@@ -87,7 +87,7 @@ pub fn run() {
                 let about =
                     tauri::menu::PredefinedMenuItem::about(app, Some("关于飞牛音乐"), None)?;
                 let updater = MenuItem::with_id(app, "updater", "检查更新", true, None::<&str>)?;
-                let menu = taurimenu::with_itemsmenu::with_items(
+                let menu = tauri::menu::Submenu::with_items(
                     app,
                     "飞牛音乐",
                     true,
