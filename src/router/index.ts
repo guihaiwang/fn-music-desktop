@@ -2,7 +2,6 @@ import { createRouter, createWebHistory } from "vue-router"
 import { useAuthStore } from "../stores/auth"
 import { getCurrentUser } from "../api/auth"
 import { ApiError } from "../api/http"
-import { ResCode } from "../api/resCode"
 import { message } from "../components/message/message"
 import LoginView from "../views/LoginView.vue"
 import HomeView from "../views/HomeView.vue"
@@ -70,10 +69,9 @@ async function ensureSessionValid(): Promise<boolean> {
     if (me) auth.setSession(auth.token, me)
     return true
   } catch (e) {
-    const code = e instanceof ApiError ? e.code : 0
-    if (code === 401 || code === ResCode.Unauthorized) {
+    // 登录态失效（HTTP 401 / 120001 / 网关 INVALID TOKEN）：http 层已清会话并提示过，这里只拦导航
+    if (e instanceof ApiError && e.unauthorized) {
       auth.clearSession()
-      message.warning("登录状态已失效，请重新登录")
       return false
     }
     // 网络类失败：保留登录态，交给各页面自己的错误提示

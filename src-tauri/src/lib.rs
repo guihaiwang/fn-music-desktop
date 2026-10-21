@@ -4,6 +4,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_window_state::AppHandleExt;
 
 pub mod sso {
     pub mod sso_win;
@@ -38,7 +39,10 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         // .plugin(tauri_plugin_media::init())
         .plugin(tauri_plugin_http::init())
-        // .plugin(tauri_plugin_window_state::Builder::new().build())
+        // 窗口位置/尺寸记忆：必须在 setup 创建主窗口之前注册。
+        // 插件只在「窗口就绪」回调里恢复状态并开始跟踪移动/缩放，
+        // 晚于窗口创建注册会导致既不恢复也不记录（退出时写回的是空缓存）。
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = app
                 .get_webview_window("main")
@@ -60,8 +64,8 @@ pub fn run() {
                 .title("飞牛音乐")
                 .disable_drag_drop_handler()
                 .center()
-                .min_inner_size(860.0, 580.0)
-                .inner_size(1080.0, 700.0);
+                .min_inner_size(900.0, 680.0)
+                .inner_size(1100.0, 730.0);
 
             // Windows
             #[cfg(target_os = "windows")]
@@ -77,10 +81,6 @@ pub fn run() {
                     .title_bar_style(tauri::TitleBarStyle::Overlay);
             }
             let window = win_builder.build()?;
-
-            let _ = app
-                .handle()
-                .plugin(tauri_plugin_window_state::Builder::default().build());
 
             #[cfg(target_os = "macos")]
             {
@@ -144,6 +144,11 @@ pub fn run() {
             main_window.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
+                    // 关闭按钮只隐藏到托盘，不会触发 RunEvent::Exit，
+                    // 因此这里主动落盘一次，避免用户关机/结束进程时丢失窗口位置与尺寸
+                    let _ = window
+                        .app_handle()
+                        .save_window_state(tauri_plugin_window_state::StateFlags::all());
                     let _ = &window.hide();
                 }
                 _ => {}

@@ -10,12 +10,14 @@ import { invoke } from "@tauri-apps/api/core"
 import { buildAuthx } from "./authx"
 import type { ApiResponse } from "./types"
 import { useAuthStore } from "../stores/auth"
-import { isSuccessCode, ResCode, resolveResCodeMessage } from "./resCode"
+import { GATEWAY_INVALID_TOKEN_CODE, isSuccessCode, ResCode, resolveResCodeMessage } from "./resCode"
 
 export class ApiError extends Error {
   constructor(
     public code: number,
     message: string,
+    /** 是否为登录态失效（HTTP 401 / 120001 / 网关 INVALID TOKEN） */
+    public unauthorized = false,
   ) {
     super(message)
     this.name = "ApiError"
@@ -181,6 +183,18 @@ function notifyUnauthorized(): void {
   }
 }
 
+/**
+ * 判断一次响应是否属于登录态失效。
+ * - HTTP 401：无论响应体是什么（含网关返回的 code=99999 INVALID TOKEN）
+ * - 服务端 120001：应用层未登录
+ * - 99999 且 msg 为 INVALID TOKEN：网关以 200 透传时的兜底识别
+ */
+function isUnauthorizedResponse(status: number, code?: number | string, msg?: string): boolean {
+  if (status === 401) return true
+  if (Number(code) === ResCode.Unauthorized) return true
+  return Number(code) === GATEWAY_INVALID_TOKEN_CODE && /invalid\s*token/i.test(msg ?? "")
+}
+
 export async function apiRequest<T>(
   method: "GET" | "POST",
   path: string,
@@ -219,14 +233,16 @@ export async function apiRequest<T>(
     json = (await resp.json()) as ApiResponse<T>
   } catch {
     // 响应体不是 JSON 时的 HTTP 401：同样视为登录态失效
-    if (resp.status === 401) notifyUnauthorized()
-    throw new ApiError(resp.status, `服务器响应异常 (HTTP ${resp.status})`)
+    const unauthorized = resp.status === 401
+    if (unauthorized) notifyUnauthorized()
+    throw new ApiError(resp.status, `服务器响应异常 (HTTP ${resp.status})`, unauthorized)
   }
   if (!isSuccessCode(json.code)) {
-    // 服务端明确的鉴权失败（token 过期/被登出）→ 清会话并回登录页
-    if (Number(json.code) === ResCode.Unauthorized) notifyUnauthorized()
+    // 服务端/网关明确的鉴权失败（token 过期、被登出、INVALID TOKEN）→ 清会话并回登录页
+    const unauthorized = isUnauthorizedResponse(resp.status, json.code, json.msg)
+    if (unauthorized) notifyUnauthorized()
     // 文案解析对齐原版：错误码映射表 → 后端 msg 兜底 → "操作失败"
-    throw new ApiError(json.code, resolveResCodeMessage(json.code, json.msg))
+    throw new ApiError(json.code, resolveResCodeMessage(json.code, json.msg), unauthorized)
   }
   return json.data
 }

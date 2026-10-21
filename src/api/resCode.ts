@@ -55,6 +55,9 @@ export enum ResCode {
 /** 成功码（原版 Zy=[0,200]） */
 const SUCCESS_CODES = [0, 200]
 
+/** NAS 网关侧「令牌无效」错误码（响应体 {code:99999,msg:"INVALID TOKEN"}，非应用业务码） */
+export const GATEWAY_INVALID_TOKEN_CODE = 99999
+
 export function isSuccessCode(code: number): boolean {
   return SUCCESS_CODES.includes(code)
 }
@@ -71,6 +74,7 @@ export const RES_CODE_MESSAGES: Record<number, string> = {
   [ResCode.InitRequiresNASAdmin]: "初始化需要 NAS 管理员权限",
   [ResCode.InitSessionNotFound]: "初始化会话已过期，请重试",
   [ResCode.Unauthorized]: "登录状态已失效，请重新登录",
+  [GATEWAY_INVALID_TOKEN_CODE]: "登录状态已失效，请重新登录",
   [ResCode.UserDisabled]: "账号已被禁用",
   [ResCode.OAuthUserAlreadyExists]: "该 OAuth 用户已存在",
   [ResCode.UsernameExists]: "用户名已存在",

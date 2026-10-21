@@ -84,13 +84,21 @@ onMounted(async () => {
   user-select: none;
   -webkit-user-select: none;
   display: grid;
-  grid-template-columns: auto max-content;
+  /* 第一列必须撑满剩余宽度，否则空的拖拽区宽度为 0，无法命中鼠标事件 */
+  grid-template-columns: 1fr max-content;
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   z-index: 1000;
   pointer-events: none;
+}
+
+/* 拖拽区：父级 pointer-events:none 会向下继承，需显式恢复才能接收 mousedown */
+.titlebar>[data-tauri-drag-region] {
+  grid-column: 1;
+  height: 100%;
+  pointer-events: auto;
 }
 
 .titlebar>.controls {
