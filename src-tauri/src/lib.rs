@@ -87,6 +87,7 @@ pub fn run() {
                 let about =
                     tauri::menu::PredefinedMenuItem::about(app, Some("关于飞牛音乐"), None)?;
                 let updater = MenuItem::with_id(app, "updater", "检查更新", true, None::<&str>)?;
+                let setting = MenuItem::with_id(app, "setting", "设置", true, None::<&str>)?;
                 let menu = tauri::menu::Submenu::with_items(
                     app,
                     "飞牛音乐",
@@ -95,6 +96,19 @@ pub fn run() {
                 )?;
                 let menus = tauri::menu::MenuBuilder::new(app).items(&[&menu]).build()?;
                 app.set_menu(menus)?;
+
+                app.on_menu_event(move |app, event| match event.id().0.as_str() {
+                    "updater" => {}
+                    "setting" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                        let _ = app.emit("open_setting", ());
+                    }
+                    _ => {}
+                });
             }
 
             let Some(main_window) = app.get_webview_window("main") else {
