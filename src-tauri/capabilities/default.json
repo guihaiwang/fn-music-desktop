@@ -28,6 +28,7 @@
     "core:window:allow-maximize",
     "core:window:allow-hide",
     "core:window:allow-show",
+    "updater:default",
     "os:default"
   ]
 }

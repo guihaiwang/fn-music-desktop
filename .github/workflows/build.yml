@@ -54,12 +54,14 @@ jobs:
 
     - uses: tauri-apps/tauri-action@v1
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GITHUB_TOKEN: ${{ secrets.MY_PAT }}
         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       with:
         tagName: fn-music-desktop-v__VERSION__ # 该操作会自动将 VERSION 替换为应用版本.
         releaseName: 'fn-music-desktop v__VERSION__'
-        releaseBody: '查看资产以下载此版本并安装.'
+        releaseBody: |
+          ## 更新内容
+          ${{ github.event.head_commit.message }}
         releaseDraft: false
         prerelease: false
         args: ${{ matrix.args }}

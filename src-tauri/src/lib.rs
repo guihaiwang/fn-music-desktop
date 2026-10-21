@@ -98,7 +98,10 @@ pub fn run() {
                 app.set_menu(menus)?;
 
                 app.on_menu_event(move |app, event| match event.id().0.as_str() {
-                    "updater" => {}
+                    // 菜单「检查更新」→ 通知前端执行更新检查
+                    "updater" => {
+                        let _ = app.emit("check_update", ());
+                    }
                     "setting" => {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.unminimize();

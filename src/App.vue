@@ -2,17 +2,31 @@
 import { platform } from '@tauri-apps/plugin-os'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { listen } from '@tauri-apps/api/event'
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useTaskPollStore } from './stores/taskPoll'
+import { useUpdaterStore } from './stores/updater'
+import UpdateDialog from './components/updateDialog.vue'
 
 // 实例化任务列表轮询 store：注册 task-list-update 事件监听 + 按登录态联动启停 Rust 端轮询
 useTaskPollStore()
+// 应用更新 store：启动静默检查 + 托盘/菜单手动检查
+const updater = useUpdaterStore()
 
 const router = useRouter()
 const currentPlatform = ref('')
 const isMaximized = ref(false)
 const appWindow = ref()
+/** 启动后延迟检查更新的定时器 */
+let updateTimer: number | undefined
+
+/** 取消启动后的自动检查（手动检查后不再重复弹窗） */
+function cancelAutoUpdateCheck(): void {
+  if (updateTimer !== undefined) {
+    window.clearTimeout(updateTimer)
+    updateTimer = undefined
+  }
+}
 
 
 onMounted(async () => {
@@ -24,6 +38,21 @@ onMounted(async () => {
   } catch (error) {
     console.error('[tray] 注册 open_setting 监听失败:', error)
   }
+
+  // 托盘/菜单「检查更新」→ 手动检查（有更新时由 UpdateDialog 询问）
+  try {
+    await listen('check_update', () => {
+      cancelAutoUpdateCheck()
+      void updater.checkForUpdates(true)
+    })
+  } catch (error) {
+    console.error('[updater] 注册 check_update 监听失败:', error)
+  }
+
+  // 启动 1 分钟后静默检查一次更新；不做定时轮询
+  updateTimer = window.setTimeout(() => {
+    void updater.checkForUpdates(false)
+  }, 60_000)
 
   try {
     appWindow.value = getCurrentWindow()
@@ -39,6 +68,10 @@ onMounted(async () => {
   } catch (error) {
     currentPlatform.value = ''
   }
+})
+
+onBeforeUnmount(() => {
+  cancelAutoUpdateCheck()
 })
 </script>
 
@@ -75,6 +108,7 @@ onMounted(async () => {
     </div>
   </div>
   <router-view />
+  <UpdateDialog />
 </template>
 
 <style scoped>
