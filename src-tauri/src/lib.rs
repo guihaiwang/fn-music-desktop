@@ -86,8 +86,13 @@ pub fn run() {
                 let quit = tauri::menu::PredefinedMenuItem::quit(app, Some("退出"))?;
                 let about =
                     tauri::menu::PredefinedMenuItem::about(app, Some("关于飞牛音乐"), None)?;
-                let menu =
-                    tauri::menu::Submenu::with_items(app, "飞牛音乐", true, &[&about, &quit])?;
+                let updater = MenuItem::with_id(app, "updater", "检查更新", true, None::<&str>)?;
+                let menu = taurimenu::with_itemsmenu::with_items(
+                    app,
+                    "飞牛音乐",
+                    true,
+                    &[&updater, &setting, &about, &quit],
+                )?;
                 let menus = tauri::menu::MenuBuilder::new(app).items(&[&menu]).build()?;
                 app.set_menu(menus)?;
             }
@@ -101,7 +106,8 @@ pub fn run() {
 
             let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let setting = MenuItem::with_id(app, "setting", "设置", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&setting, &quit_i])?;
+            let updater = MenuItem::with_id(app, "updater", "检查更新", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&updater, &setting, &quit_i])?;
 
             let _tray = TrayIconBuilder::new()
                 .menu(&menu)
@@ -120,6 +126,9 @@ pub fn run() {
                             let _ = window.set_focus();
                         }
                         let _ = app.emit("open_setting", ());
+                    }
+                    "updater" => {
+                        let _ = app.emit("check_update", ());
                     }
                     _ => {}
                 })
