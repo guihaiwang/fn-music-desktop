@@ -296,14 +296,6 @@
                             </div>
                             <div class="row__value row__value--path">{{ auth.serverUrl || '-' }}</div>
                         </div>
-                        <div class="row">
-                            <div class="row__info">
-                                <div class="row__title">当前账号</div>
-                            </div>
-                            <div class="row__value">
-                                {{ auth.user?.name || '-' }}（{{ auth.isAdmin ? '管理员' : '普通用户' }}）
-                            </div>
-                        </div>
 
                         <!-- 外部链接：两行设置项，行间分隔线；右侧为带外链图标的按钮 -->
                         <div class="links">
