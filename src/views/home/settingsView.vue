@@ -50,10 +50,17 @@
                             </div>
                             <div class="row">
                                 <div class="control">
-                                    <button type="button" class="ds-pill" @click="openLibraryDialog(null)">
-                                        <span v-html="PlusIcon"></span>添加文件夹</button>
-                                    <button type="button" class="ds-pill" :disabled="libBusy" @click="scanAllLibraries">
-                                        <span v-html="DashboardIcon"></span>扫描音乐库</button>
+                                    <div class="row__info">
+                                        <div class="row__title">音乐库管理</div>
+                                        <div class="row__desc">添加音乐库到共享库列表</div>
+                                    </div>
+                                    <div>
+                                        <button type="button" class="ds-pill" @click="openLibraryDialog(null)">
+                                            <span v-html="PlusIcon"></span>添加文件夹</button>
+                                        <button type="button" class="ds-pill" :disabled="libBusy"
+                                            style="margin-left: 10px;" @click="scanAllLibraries">
+                                            <span v-html="DashboardIcon"></span>扫描音乐库</button>
+                                    </div>
                                 </div>
                                 <div v-if="libLoading" class="loading">
                                     <div class="skeleton-shimmer skeleton-row"></div>
@@ -62,16 +69,32 @@
                                 <div v-else-if="denied.library" class="empty">当前账号没有权限管理共享库。</div>
                                 <div v-else-if="!libraries.length" class="empty">还没有音乐库，点击「添加音乐库」创建。</div>
                                 <div v-else class="list">
-                                    <div v-for="lib in dirs" :key="lib.path" class="lib-item">
+                                    <div v-for="lib in libraries" :key="lib.path" class="lib-item">
                                         <div class="cover">
                                             <img src="../../assets/img/32dac72d917c1c74b2e013415e46c413-DoXAciVR.png"
                                                 alt="" />
                                         </div>
                                         <div class="info">
-                                            <div class="title">{{ lib.path.split('/').pop() }}</div>
+                                            <div class="title">
+                                                <span class="name">{{ lib.name }}</span>
+                                                <span class="tag">最后更新 {{ formatTime(lib.contentLastChangedAt) }}</span>
+                                            </div>
                                             <div class="path">{{ lib.path }}</div>
                                         </div>
-                                        <div class="lib-control"></div>
+                                        <div class="lib-control">
+                                            <button type="button" class="ds-pill ds-pill--icon" title="编辑音乐库"
+                                                @click="openLibraryDialog(lib)">
+                                                <span v-html="EditIcon"></span>
+                                            </button>
+                                            <button type="button" class="ds-pill ds-pill--icon" title="扫描音乐库"
+                                                @click="scanLibrary(lib)">
+                                                <span v-html="DashboardIcon"></span>
+                                            </button>
+                                            <button type="button" class="ds-pill ds-pill--icon" title="删除音乐库"
+                                                @click="askDeleteLibrary(lib)">
+                                                <span v-html="DeleteIcon"></span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -141,54 +164,6 @@
                         </template>
                     </section>
 
-                    <!-- ==================== 3. 共享库与目录（管理员） ==================== -->
-                    <section v-if="active === 'library'" class="section">
-                        <div class="section__head">
-                            <div>
-                                <h2 class="section__title">共享库与目录</h2>
-                                <p class="section__desc">扫描、重连与增删改音乐库（仅管理员）。</p>
-                            </div>
-                        </div>
-
-                        <div v-if="libLoading" class="loading">
-                            <div class="skeleton-shimmer skeleton-row"></div>
-                            <div class="skeleton-shimmer skeleton-row"></div>
-                        </div>
-                        <div v-else-if="denied.library" class="empty">当前账号没有权限管理共享库。</div>
-                        <div v-else-if="!libraries.length" class="empty">还没有音乐库，点击「添加音乐库」创建。</div>
-                        <div v-else class="list">
-                            <div v-for="lib in libraries" :key="lib.guid" class="item">
-                                <div class="item__main">
-                                    <div class="item__name">{{ lib.name || lib.path }}</div>
-                                    <div class="item__sub">{{ lib.path }}</div>
-                                    <div class="item__meta">
-                                        <span class="tag" :class="{ 'tag--danger': lib.accessStatus !== 0 }">
-                                            {{ lib.accessStatus === 0 ? '正常' : '不可用' }}
-                                        </span>
-                                        <span class="tag">
-                                            {{ lib.metadataPreference === 'CloudPreferred' ? '云端刮削优先' : '仅本地刮削' }}
-                                        </span>
-                                        <span class="tag">{{ lib.autoDownloadLyric ? '自动下载歌词' : '不自动下载歌词' }}</span>
-                                        <span v-if="lib.contentLastChangedAt" class="tag">
-                                            内容更新 {{ formatTime(lib.contentLastChangedAt) }}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="item__ops">
-                                    <button type="button" class="ds-pill" :disabled="libBusy" @click="scanLibrary(lib)">
-                                        <span class="pill-icon" v-html="RefreshIcon"></span><span>扫描</span>
-                                    </button>
-                                    <button type="button" class="ds-pill" :disabled="libBusy"
-                                        @click="reconnectLibrary(lib)">重连</button>
-                                    <button type="button" class="ds-pill ds-pill--icon" title="编辑"
-                                        @click="openLibraryDialog(lib)"><span v-html="EditIcon"></span></button>
-                                    <button type="button" class="ds-pill ds-pill--icon" title="删除"
-                                        @click="askDeleteLibrary(lib)"><span v-html="DeleteIcon"></span></button>
-                                </div>
-                            </div>
-                        </div>
-                    </section>
-
                     <!-- ==================== 4. 用户管理（管理员） ==================== -->
                     <section v-if="active === 'users'" class="section">
                         <div class="section__head">
@@ -214,34 +189,41 @@
                             <div class="utable">
                                 <div class="utable__head">
                                     <span>用户名</span>
-                                    <span>角色</span>
+                                    <span>关联NAS账号</span>
                                     <span>状态</span>
                                     <span>共享库权限</span>
-                                    <span>创建时间</span>
                                     <span>最近访问</span>
                                     <span class="utable__ops-head">操作</span>
                                 </div>
                                 <div v-for="u in users" :key="u.guid" class="utable__row">
-                                    <span class="utable__name">{{ u.name }}</span>
-                                    <span>{{ roleLabel(u.role) }}</span>
+                                    <div class="utable__name">
+                                        <span>{{ u.name }}</span>
+                                        <span v-if="u.role == 'admin'" class="isAdmin">管理员</span>
+                                    </div>
+                                    <!-- <span class="utable__name">{{ u.name }}</span> -->
+                                    <!-- <span>{{ roleLabel(u.role) }}</span> -->
+                                    <span>{{ u.trimNasUsername || '-' }}</span>
                                     <span>
                                         <span class="tag" :class="{ 'tag--danger': u.isBanned }">
                                             {{ u.isBanned ? '已禁用' : '正常' }}
                                         </span>
                                     </span>
                                     <span>{{ accessLabel(u.sharedLibraryAccess.mode) }}</span>
-                                    <span class="utable__time">{{ formatTime(u.createdAt) }}</span>
                                     <span class="utable__time">
                                         {{ u.lastAccessedAt ? formatTime(u.lastAccessedAt) : '-' }}
                                     </span>
                                     <span class="utable__ops">
-                                        <button type="button" class="ds-pill" @click="openUserDialog(u)">
-                                            <span class="pill-icon" v-html="EditIcon"></span><span>编辑</span>
+                                        <button type="button" class="ds-pill ds-pill--icon" @click="openUserDialog(u)">
+                                            <span class="pill-icon" v-html="EditIcon"></span>
                                         </button>
-                                        <button v-if="u.isBanned" type="button" class="ds-pill" :disabled="userBusy"
-                                            @click="unbanUser(u)">解禁</button>
+                                        <button v-if="u.isBanned" type="button" class="ds-pill ds-pill--icon"
+                                            :disabled="userBusy" @click="unbanUser(u)" title="解禁">
+                                            <span v-html="UnlockIcon"></span>
+                                        </button>
                                         <button type="button" class="ds-pill ds-pill--icon" title="删除"
-                                            @click="askDeleteUser(u)"><span v-html="DeleteIcon"></span></button>
+                                            v-if="u.role != 'admin'" @click="askDeleteUser(u)">
+                                            <span v-html="DeleteIcon"></span>
+                                        </button>
                                     </span>
                                 </div>
                             </div>
@@ -294,7 +276,13 @@
                             <div class="row__info">
                                 <div class="row__title">应用版本</div>
                             </div>
-                            <div class="row__value">{{ appVersion || '-' }}</div>
+                            <div class="row__value row__value--action">
+                                <span>{{ appVersion || '-' }}</span>
+                                <button type="button" class="ds-pill update-pill" :disabled="updateBusy"
+                                    @click="checkUpdate">
+                                    {{ updateButtonText }}
+                                </button>
+                            </div>
                         </div>
                         <div class="row">
                             <div class="row__info">
@@ -314,24 +302,6 @@
                             </div>
                             <div class="row__value">
                                 {{ auth.user?.name || '-' }}（{{ auth.isAdmin ? '管理员' : '普通用户' }}）
-                            </div>
-                        </div>
-                        <div class="row row--stack">
-                            <div class="row__info">
-                                <div class="row__title">网络诊断</div>
-                                <div class="row__desc">在应用进程内探测 DNS / 证书 / 重定向链</div>
-                            </div>
-                            <div class="probe">
-                                <button type="button" class="ds-pill" :disabled="probing" @click="runProbe">
-                                    <span class="pill-icon" v-html="RefreshIcon"></span>
-                                    <span>{{ probing ? '诊断中…' : '开始诊断' }}</span>
-                                </button>
-                                <div v-if="probeResult" class="probe__result">
-                                    <div>主机：{{ probeResult.host }}:{{ probeResult.port }}</div>
-                                    <div>DNS：{{ dnsText }}</div>
-                                    <div>严格校验：{{ fmtAttempt(probeResult.strict) }}</div>
-                                    <div>跳过校验：{{ fmtAttempt(probeResult.lax) }}</div>
-                                </div>
                             </div>
                         </div>
 
@@ -381,7 +351,8 @@
                             <label class="field">
                                 <span class="field__label">元数据刮削偏好</span>
                                 <DropdownMenu class="field__select" stretch :items="metadataItems"
-                                    placement="bottom-start" :min-width="240" @select="onMetadataSelect">
+                                    placement="bottom-start" :min-width="240" :z-index="2700"
+                                    @select="onMetadataSelect">
                                     <button type="button" class="select select--block">
                                         <span>{{ libForm.metadataPreference === 'CloudPreferred' ? '云端刮削优先' : '仅本地刮削' }}</span>
                                         <span class="select__arrow" v-html="DownIcon"></span>
@@ -411,14 +382,16 @@
                             <label class="field">
                                 <span class="field__label">共享库访问权限</span>
                                 <DropdownMenu class="field__select" stretch :items="userAccessModeItems"
-                                    placement="bottom-start" :min-width="240" @select="onUserAccessModeSelect">
-                                    <button type="button" class="select select--block">
+                                    placement="bottom-start" :min-width="240" :z-index="2700"
+                                    :disabled="userForm.isAdmin" @select="onUserAccessModeSelect">
+                                    <button type="button" class="select select--block" :disabled="userForm.isAdmin">
                                         <span>{{ userAccessModeLabel }}</span>
                                         <span class="select__arrow" v-html="DownIcon"></span>
                                     </button>
                                 </DropdownMenu>
+                                <span v-if="userForm.isAdmin" class="hint">管理员默认拥有全部音乐库访问权限</span>
                             </label>
-                            <div v-if="userForm.accessMode === 'partial'" class="field">
+                            <div v-if="!userForm.isAdmin && userForm.accessMode === 'partial'" class="field">
                                 <span class="field__label">可访问的音乐库</span>
                                 <div class="checks">
                                     <label v-for="lib in accessCandidates" :key="lib.guid" class="check">
@@ -477,13 +450,13 @@ import { ResCode } from '../../api/resCode'
 import type {
     MetadataPreference,
     MusicUser,
-    NasAuthedDir,
     ServerSettings,
     SharedLibrary,
     SharedLibraryAccess,
     SharedLibraryAccessRequest,
 } from '../../api/models'
 import { useAuthStore } from '../../stores/auth'
+import { useUpdaterStore } from '../../stores/updater'
 import { getAccentColor, setAccentColor } from '../../utils/theme'
 import { message } from '../../components/message/message'
 import Scrollbar from '../../components/Scrollbar.vue'
@@ -494,11 +467,9 @@ import ChangePasswordDialog from '../../components/changePasswordDialog.vue'
 /* ==================== 图标（全部取自 src/assets/iconfont，?raw 内联 + v-html） ==================== */
 import DashboardIcon from '../../assets/iconfont/dashboard.svg?raw'
 import UserIcon from '../../assets/iconfont/user.svg?raw'
-import LibraryIcon from '../../assets/iconfont/library.svg?raw'
 import UsersIcon from '../../assets/iconfont/list1.svg?raw'
 import SoundIcon from '../../assets/iconfont/sound.svg?raw'
 import InfoIcon from '../../assets/iconfont/info.svg?raw'
-import RefreshIcon from '../../assets/iconfont/refresh.svg?raw'
 import PlusIcon from '../../assets/iconfont/plus.svg?raw'
 import EditIcon from '../../assets/iconfont/edit.svg?raw'
 import DeleteIcon from '../../assets/iconfont/delete.svg?raw'
@@ -510,7 +481,11 @@ import OutsideIcon from '../../assets/iconfont/outside.svg?raw'
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 
+/* 解锁/解禁图标：实心圆角锁体 + 开口锁梁，沿用 iconfont 的 currentColor 风格 */
+const UnlockIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M6.5 10.5h11a3 3 0 0 1 3 3V19a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-5.5a3 3 0 0 1 3-3Zm5.5 2.9a1.8 1.8 0 0 0-1.05 3.26v1.94a1.05 1.05 0 0 0 2.1 0v-1.94A1.8 1.8 0 0 0 12 13.4Z"/><path d="M7.5 10.5v-3a4.5 4.5 0 0 1 9 0v1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
+
 const auth = useAuthStore()
+const updater = useUpdaterStore()
 
 /* ==================== 分组导航 ==================== */
 type GroupKey = 'server' | 'user' | 'library' | 'users' | 'cache' | 'about'
@@ -524,7 +499,6 @@ const groups = computed<{ key: GroupKey; title: string; icon: string }[]>(() => 
     ]
     if (auth.isAdmin) {
         list.push({ key: 'server', title: '服务器设置', icon: DashboardIcon })
-        list.push({ key: 'library', title: '共享库与目录', icon: LibraryIcon })
         list.push({ key: 'users', title: '用户管理', icon: UsersIcon })
     }
     list.push({ key: 'cache', title: '播放与缓存', icon: SoundIcon })
@@ -562,19 +536,16 @@ function formatBytes(n: number): string {
 
 /** 时间戳格式化（毫秒） */
 function formatTime(ms: number | null | undefined): string {
-    if (ms == null) return '-'
-    const d = new Date(ms)
-    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString('zh-CN')
+    if (!ms) return '-'
+    const d = new Date(ms * 1000)
+    return Number.isNaN(d.getTime()) ? '-' : d.toLocaleString('zh-CN',
+        { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }
+    )
 }
 
 /** 共享库访问模式中文名 */
 function accessLabel(mode: SharedLibraryAccess['mode']): string {
-    return mode === 'all' ? '可访问全部库' : mode === 'partial' ? '仅部分库' : '不可访问'
-}
-
-/** 用户角色中文名（MusicUser.role：admin / member） */
-function roleLabel(role: MusicUser['role']): string {
-    return role === 'admin' ? '管理员' : '普通用户'
+    return mode === 'all' ? '全部' : mode === 'partial' ? '部分' : '不允许'
 }
 
 /* ==================== 1. 服务器设置 ==================== */
@@ -764,7 +735,6 @@ async function loadUserSettings(): Promise<void> {
 const libraries = ref<SharedLibrary[]>([])
 const libLoading = ref(false)
 const libBusy = ref(false)
-const dirs = ref<NasAuthedDir[]>([])
 
 /** 加载音乐库列表（GET /shared-library/list） */
 async function loadLibraries(force = false): Promise<void> {
@@ -773,17 +743,18 @@ async function loadLibraries(force = false): Promise<void> {
     libLoading.value = true
     denied.library = false
     try {
-        libraries.value = await sharedLibraryApi.list()
+        const result = await sharedLibraryApi.list()
         const res = await appCenterApi.authedDirList()
-        dirs.value = res.map(o => {
+        libraries.value = result.map(l => {
             return {
-                ...o,
-                path: o.path.split('/').map((s, i) => {
+                ...l,
+                name: l.path.split('/').pop() || l.name,
+                path: l.path.split('/').map((s, i) => {
                     if (i == 1) {
                         return s.replace('vol', '储存空间')
                     }
                     if (i == 2) {
-                        return o.uname
+                        return res.find(o => o.path == l.path)?.uname || s
                     }
                     return s
                 }).join('/'),
@@ -826,22 +797,6 @@ async function scanAllLibraries(): Promise<void> {
     }
 }
 
-/** 重连库路径（POST /shared-library/reconnect，返回 reconnected） */
-async function reconnectLibrary(lib: SharedLibrary): Promise<void> {
-    if (libBusy.value) return
-    libBusy.value = true
-    try {
-        const res = await sharedLibraryApi.reconnect({ guid: lib.guid, path: lib.path })
-        if (res.reconnected) message.success(`「${lib.name || lib.path}」重连成功`)
-        else message.warning(`「${lib.name || lib.path}」暂时无法重连，请检查目录`)
-        void loadLibraries(true)
-    } catch (e) {
-        message.error(e instanceof Error ? e.message : '重连失败')
-    } finally {
-        libBusy.value = false
-    }
-}
-
 /* ==================== 通用表单弹窗 ==================== */
 const dialog = reactive<{ kind: '' | 'library' | 'user'; saving: boolean }>({ kind: '', saving: false })
 
@@ -856,9 +811,10 @@ const userForm = reactive<{
     guid: string
     username: string
     password: string
+    isAdmin: boolean
     accessMode: SharedLibraryAccess['mode']
     accessGuids: string[]
-}>({ guid: '', username: '', password: '', accessMode: 'all', accessGuids: [] })
+}>({ guid: '', username: '', password: '', isAdmin: false, accessMode: 'all', accessGuids: [] })
 
 const dialogTitle = computed(() => {
     if (dialog.kind === 'library') return libForm.guid ? '编辑音乐库' : '添加音乐库'
@@ -895,6 +851,8 @@ function onMetadataSelect(item: DropdownItem): void {
 }
 
 function onUserAccessModeSelect(item: DropdownItem): void {
+    // 管理员固定为「全部访问」，不允许改成部分库
+    if (userForm.isAdmin) return
     userForm.accessMode = item.key as SharedLibraryAccess['mode']
     if (userForm.accessMode === 'partial') void ensureAccessCandidates()
 }
@@ -970,6 +928,7 @@ async function loadUsers(force = false): Promise<void> {
     denied.users = false
     try {
         users.value = await userApi.list()
+        console.log(users.value)
         loaded.users = true
     } catch (e) {
         denied.users = isPermissionError(e)
@@ -984,10 +943,16 @@ function openUserDialog(u: MusicUser | null): void {
     userForm.guid = u?.guid ?? ''
     userForm.username = u?.name ?? ''
     userForm.password = ''
-    userForm.accessMode = u?.sharedLibraryAccess?.mode ?? 'all'
+    // 管理员在服务端始终拥有全部库权限，表单只读展示「全部访问」
+    userForm.isAdmin = u?.role === 'admin'
+    userForm.accessMode = userForm.isAdmin ? 'all' : (u?.sharedLibraryAccess?.mode ?? 'all')
     const libs = u?.sharedLibraryAccess?.sharedLibraries ?? []
-    userForm.accessGuids = libs.length ? libs.map((l) => l.guid) : [...(u?.sharedLibraryAccess?.guids ?? [])]
-    if (userForm.accessMode === 'partial') void ensureAccessCandidates()
+    userForm.accessGuids = userForm.isAdmin
+        ? []
+        : libs.length
+            ? libs.map((l) => l.guid)
+            : [...(u?.sharedLibraryAccess?.guids ?? [])]
+    if (!userForm.isAdmin && userForm.accessMode === 'partial') void ensureAccessCandidates()
     dialog.kind = 'user'
 }
 
@@ -1006,14 +971,16 @@ async function submitUserForm(): Promise<void> {
         message.error('密码长度不能超过 127 位')
         return
     }
-    if (userForm.accessMode === 'partial' && userForm.accessGuids.length === 0) {
+    if (!userForm.isAdmin && userForm.accessMode === 'partial' && userForm.accessGuids.length === 0) {
         message.warning('「仅部分库」模式下请至少勾选一个音乐库')
         return
     }
-    const access: SharedLibraryAccessRequest = {
-        mode: userForm.accessMode,
-        guids: userForm.accessMode === 'partial' ? userForm.accessGuids : [],
-    }
+    const access: SharedLibraryAccessRequest = userForm.isAdmin
+        ? { mode: 'all', guids: [] }
+        : {
+            mode: userForm.accessMode,
+            guids: userForm.accessMode === 'partial' ? userForm.accessGuids : [],
+        }
     dialog.saving = true
     try {
         if (userForm.guid) {
@@ -1119,40 +1086,22 @@ async function onCacheLimitSelect(item: DropdownItem): Promise<void> {
 
 /* ==================== 6. 关于 ==================== */
 const appVersion = ref('')
-const probing = ref(false)
 
-interface ProbeAttempt {
-    status: number | null
-    final_url: string | null
-    hops: string[]
-    errors: string[]
-}
+/** 更新下载/安装中禁用按钮，避免重复触发 */
+const updateBusy = computed(
+    () => updater.phase === 'downloading' || updater.phase === 'installing',
+)
 
-interface NetProbeResult {
-    host: string
-    port: number
-    ips: string[]
-    resolve_error: string | null
-    strict: ProbeAttempt
-    lax: ProbeAttempt
-}
-
-const probeResult = ref<NetProbeResult | null>(null)
-
-/** DNS 结论文案（解析成功列出 IP，失败给出原因） */
-const dnsText = computed(() => {
-    const p = probeResult.value
-    if (!p) return ''
-    return p.ips.length ? p.ips.join(', ') : `解析失败（${p.resolve_error || '未知'}）`
+/** 检查更新按钮文案随阶段变化 */
+const updateButtonText = computed(() => {
+    if (updater.phase === 'downloading') return `下载中 ${updater.progress}%`
+    if (updater.phase === 'installing') return '安装中…'
+    return '检查更新'
 })
 
-/** 诊断结论格式化（与 api/http.ts 中同名逻辑保持一致） */
-function fmtAttempt(a: ProbeAttempt): string {
-    if (a.status != null) {
-        const chain = a.hops.length ? `（重定向 ${a.hops.join(' → ')}）` : ''
-        return `HTTP ${a.status} → ${a.final_url ?? ''}${chain}`
-    }
-    return `失败[${a.errors.slice(0, 3).join(' | ')}]`
+/** 手动检查更新（发现新版本后由 UpdateDialog 询问） */
+function checkUpdate(): void {
+    void updater.checkForUpdates(true)
 }
 
 /** 用系统默认浏览器打开外部链接（Tauri opener 插件 openUrl） */
@@ -1171,23 +1120,6 @@ async function loadAbout(): Promise<void> {
         appVersion.value = await getVersion()
     } catch {
         appVersion.value = ''
-    }
-}
-
-/** 网络诊断：应用进程内探测 DNS / 证书 / 重定向链（Tauri net_probe） */
-async function runProbe(): Promise<void> {
-    if (probing.value) return
-    if (!auth.serverUrl) {
-        message.warning('尚未配置服务器地址')
-        return
-    }
-    probing.value = true
-    try {
-        probeResult.value = await invoke<NetProbeResult>('net_probe', { url: auth.serverUrl })
-    } catch (e) {
-        message.error(e instanceof Error ? e.message : '网络诊断失败')
-    } finally {
-        probing.value = false
     }
 }
 
@@ -1326,7 +1258,7 @@ onMounted(() => {
 /* ==================== 左栏分组导航 ==================== */
 .settings-nav {
     flex: none;
-    width: 200px;
+    width: 168px;
     height: 100%;
     padding: 20px 12px;
     display: flex;
@@ -1460,7 +1392,7 @@ onMounted(() => {
     .control {
         width: 100%;
         flex: 0 0 auto;
-        justify-content: flex-end;
+        justify-content: space-around;
         display: flex;
         gap: 10px;
     }
@@ -1503,6 +1435,28 @@ onMounted(() => {
     font-family: ui-monospace, Menlo, Consolas, monospace;
     font-size: 12px;
     color: rgba(255, 255, 255, 0.6);
+}
+
+/* 版本号 + 操作按钮并排 */
+.row__value--action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    max-width: none;
+    overflow: visible;
+}
+
+/* 关于页「检查更新」按钮：比常规胶囊更紧凑，贴合设置行高度 */
+.update-pill {
+    height: 30px;
+    padding: 0 14px;
+    font-size: 12px;
+}
+
+.update-pill:disabled {
+    opacity: 0.55;
+    cursor: default;
 }
 
 /* ==================== 主题色色板（选中项带环形描边，环与色块间留间隙） ==================== */
@@ -1724,6 +1678,7 @@ onMounted(() => {
         .cover {
             width: 44px;
             height: 44px;
+            flex-shrink: 0;
 
             img {
                 width: 100%;
@@ -1735,9 +1690,22 @@ onMounted(() => {
         .info {
             display: flex;
             flex-direction: column;
+            justify-content: space-around;
+            flex: 1 1 100px;
+            overflow: hidden;
 
             .title {
                 font-size: 14px;
+                font-weight: 500;
+                color: rgba(255, 255, 255, 0.92);
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+
+                .tag {
+                    font-size: 12px;
+                    margin-left: 5px;
+                }
             }
 
             .path {
@@ -1749,6 +1717,13 @@ onMounted(() => {
                 user-select: auto;
                 -webkit-user-select: auto;
             }
+        }
+
+        .lib-control {
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 8px;
         }
     }
 }
@@ -1828,13 +1803,12 @@ onMounted(() => {
 .utable {
     display: flex;
     flex-direction: column;
-    min-width: 880px;
 }
 
 .utable__head,
 .utable__row {
     display: grid;
-    grid-template-columns: minmax(140px, 1.6fr) 80px 90px minmax(110px, 1.2fr) 150px 150px 148px;
+    grid-template-columns: minmax(130px, 2fr) minmax(80px, 1fr) 40px 70px minmax(110px, 1fr) 148px;
     align-items: center;
     gap: 12px;
     padding: 0 12px;
@@ -1870,6 +1844,17 @@ onMounted(() => {
     font-size: 14px;
     font-weight: 500;
     color: rgba(255, 255, 255, 0.92);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    .isAdmin {
+        font-size: 12px;
+        background: #ffffff1a;
+        border-radius: 10px;
+        padding: 2px 8px;
+        margin-left: 5px;
+    }
 }
 
 .utable__time {

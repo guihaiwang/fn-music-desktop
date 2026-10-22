@@ -87,7 +87,9 @@ export const useUpdaterStore = defineStore("updater", () => {
     checkInFlight = true
     error.value = ""
     try {
-      const update = await check({ timeout: 10_000 })
+      const update = await check({
+        timeout: 30_000,
+      })
       if (update) {
         // 重复检查时先释放上一次的更新资源
         await releasePending()

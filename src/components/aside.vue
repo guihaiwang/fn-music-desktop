@@ -538,7 +538,7 @@ async function initPinStateWatcher() {
 
     .user {
         width: 100%;
-        height: 36px;
+        height: 46px;
         display: flex;
         align-items: center;
         justify-content: flex-start;
@@ -556,6 +556,7 @@ async function initPinStateWatcher() {
             width: 30px;
             height: 30px;
             border-radius: var(--radius);
+            box-shadow: 0 0 3px 0 #ffffff1f;
         }
 
         .user-info {
@@ -565,7 +566,7 @@ async function initPinStateWatcher() {
             gap: 5px;
 
             .username {
-                font-size: 14px;
+                font-size: 16px;
                 max-width: 110px;
                 overflow: hidden;
                 text-overflow: ellipsis;
