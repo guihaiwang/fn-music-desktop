@@ -134,33 +134,6 @@
                                         @click="onAccentSelect(p.color)"></button>
                                 </div>
                             </div>
-                            <!-- <div class="row">
-                                <div class="row__info">
-                                    <div class="row__title">默认共享库访问权限</div>
-                                    <div class="row__desc">该账号创建的库（或新库）默认可见范围</div>
-                                </div>
-                                <DropdownMenu :items="accessModeItems" placement="bottom-end" :min-width="180"
-                                    @select="onAccessModeSelect">
-                                    <button type="button" class="select">
-                                        <span>{{ accessModeLabel }}</span>
-                                        <span class="select__arrow" v-html="DownIcon"></span>
-                                    </button>
-                                </DropdownMenu>
-                            </div>
-                            <div v-if="accessMode === 'partial'" class="row row--stack">
-                                <div class="row__info">
-                                    <div class="row__title">可访问的音乐库</div>
-                                    <div class="row__desc">勾选该账号可访问的共享库（无勾选表示无库可访问）</div>
-                                </div>
-                                <div class="checks">
-                                    <label v-for="lib in accessCandidates" :key="lib.guid" class="check">
-                                        <input type="checkbox" :checked="accessGuids.includes(lib.guid)"
-                                            @change="toggleAccessGuid(lib.guid)" />
-                                        <span class="check__text">{{ lib.name || lib.path }}</span>
-                                    </label>
-                                    <div v-if="!accessCandidates.length" class="hint">暂无可选音乐库</div>
-                                </div>
-                            </div> -->
                         </template>
                     </section>
 
@@ -581,25 +554,6 @@ function onLangSelect(item: DropdownItem): void {
     serverForm.lang = item.key
 }
 
-// /** 保存服务器设置（POST /settings/server） */
-// async function saveServer(): Promise<void> {
-//     if (saving.server) return
-//     if (!serverForm.name.trim()) {
-//         message.error('服务器名称不能为空')
-//         return
-//     }
-//     saving.server = true
-//     try {
-//         await settingsApi.serverUpdate({ name: serverForm.name.trim(), lang: serverForm.lang })
-//         message.success('服务器设置已保存')
-//         auth.setServerName(serverForm.name.trim())
-//     } catch (e) {
-//         message.error(e instanceof Error ? e.message : '保存服务器设置失败')
-//     } finally {
-//         saving.server = false
-//     }
-// }
-
 /* ==================== 2. 用户设置 ==================== */
 const accessMode = ref<SharedLibraryAccess['mode']>('all')
 const accessGuids = ref<string[]>([])
@@ -641,18 +595,6 @@ const ACCESS_MODE_OPTIONS: { key: SharedLibraryAccess['mode']; label: string }[]
     { key: 'none', label: '不可访问' },
 ]
 
-// const accessModeLabel = computed(
-//     () => ACCESS_MODE_OPTIONS.find((o) => o.key === accessMode.value)?.label ?? accessMode.value,
-// )
-
-// const accessModeItems = computed<DropdownItem[]>(() =>
-//     ACCESS_MODE_OPTIONS.map((o) => ({
-//         key: o.key,
-//         label: o.label,
-//         icon: o.key === accessMode.value ? CheckIcon : CheckIconGhost,
-//     })),
-// )
-
 /** 拉取可访问库候选（响应未带 sharedLibraries 时用库列表兜底；失败仅表示无候选） */
 async function ensureAccessCandidates(): Promise<void> {
     if (accessCandidates.value.length) return
@@ -684,44 +626,6 @@ async function loadUserSettings(): Promise<void> {
         loading.user = false
     }
 }
-
-// /** 切换默认访问模式（切到 partial 时补拉候选库列表） */
-// function onAccessModeSelect(item: DropdownItem): void {
-//     accessMode.value = item.key as SharedLibraryAccess['mode']
-//     if (accessMode.value === 'partial') void ensureAccessCandidates()
-// }
-
-// /** 勾选/取消某个可访问库 */
-// function toggleAccessGuid(guid: string): void {
-//     const next = [...accessGuids.value]
-//     const idx = next.indexOf(guid)
-//     if (idx === -1) next.push(guid)
-//     else next.splice(idx, 1)
-//     accessGuids.value = next
-// }
-
-// /** 保存用户设置（POST /settings/user） */
-// async function saveUserSettings(): Promise<void> {
-//     if (saving.user) return
-//     if (accessMode.value === 'partial' && accessGuids.value.length === 0) {
-//         message.warning('「仅部分库」模式下请至少勾选一个音乐库')
-//         return
-//     }
-//     saving.user = true
-//     try {
-//         await settingsApi.userUpdate({
-//             defaultSharedLibraryAccess: {
-//                 mode: accessMode.value,
-//                 guids: accessMode.value === 'partial' ? accessGuids.value : [],
-//             },
-//         })
-//         message.success('用户设置已保存')
-//     } catch (e) {
-//         message.error(e instanceof Error ? e.message : '保存用户设置失败')
-//     } finally {
-//         saving.user = false
-//     }
-// }
 
 /* ==================== 3. 共享库与目录（管理员） ==================== */
 const libraries = ref<SharedLibrary[]>([])
