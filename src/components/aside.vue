@@ -71,6 +71,11 @@
                     <span v-html="Pin"></span>
                 </div>
             </Transition>
+            <Transition name="aside">
+                <div class="button minimal" @click="handleMinimalClick" title="极简模式" v-show="!isCollapsed">
+                    <span v-html="minimal"></span>
+                </div>
+            </Transition>
         </div>
         <!-- 歌单右键菜单：全列表只渲染这一个实例，右键时按光标定位弹出（避免每行一个菜单组件） -->
         <DropdownMenu ref="plMenuRef" class="pl-menu-singleton" :items="contextItems" @select="onContextSelect">
@@ -447,6 +452,9 @@ async function initPinStateWatcher() {
     if (await win.isFocused()) {
         startPinPolling()
     }
+}
+/** 极简模式切换按钮 */
+function handleMinimalClick() {
 }
 </script>
 
