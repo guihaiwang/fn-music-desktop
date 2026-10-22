@@ -37,9 +37,17 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
+  /**
+   * 设置服务器地址。
+   * 地址发生变化时清除旧会话：旧 token 只对原 NAS 有效，带到新地址会被判 120001。
+   */
   function setServer(url: string) {
-    serverUrl.value = url.trim().replace(/\/+$/, "")
-    localStorage.setItem(LS_SERVER, serverUrl.value)
+    const next = url.trim().replace(/\/+$/, "")
+    if (serverUrl.value && serverUrl.value !== next && token.value) {
+      clearSession()
+    }
+    serverUrl.value = next
+    localStorage.setItem(LS_SERVER, next)
   }
 
   /** 记录 /sys/config 返回的登录服务器信息（登出不清除，回到登录页仍可展示） */

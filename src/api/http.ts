@@ -28,6 +28,11 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined>
   apiKey?: string
   timeoutMs?: number
+  /**
+   * 不携带 music-token。用于登录、初始化、/sys/config 等未认证接口：
+   * 本地残留的过期 token 若被带到登录请求，服务端会先校验 Cookie 并直接返回 120001。
+   */
+  skipAuth?: boolean
 }
 
 function normalizeServer(url: string): string {
@@ -85,7 +90,7 @@ function prepareRequest(
   const cookies = isRelayHost(auth.serverUrl)
     ? ["mode=relay", "language=zh-CN"]
     : ["language=zh-CN"]
-  if (auth.token) {
+  if (auth.token && !opts.skipAuth) {
     cookies.push(`music-token=${auth.token}`)
   }
   headers["Cookie"] = cookies.join("; ")
@@ -240,7 +245,11 @@ export async function apiRequest<T>(
   if (!isSuccessCode(json.code)) {
     // 服务端/网关明确的鉴权失败（token 过期、被登出、INVALID TOKEN）→ 清会话并回登录页
     const unauthorized = isUnauthorizedResponse(resp.status, json.code, json.msg)
-    if (unauthorized) notifyUnauthorized()
+    if (unauthorized) {
+      // 保留请求路径便于定位：登录接口不应出现 120001，出现即说明旧 token 被携带
+      console.warn(`[api] 鉴权失败 ${method} ${path} code=${json.code} msg=${json.msg}`)
+      notifyUnauthorized()
+    }
     // 文案解析对齐原版：错误码映射表 → 后端 msg 兜底 → "操作失败"
     throw new ApiError(json.code, resolveResCodeMessage(json.code, json.msg), unauthorized)
   }

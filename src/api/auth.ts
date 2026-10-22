@@ -10,85 +10,95 @@
  *   GET  /user/me
  *   POST /user/logout
  */
-import { apiRequest } from "./http";
-import { API_ROUTES as R } from "./endpoints";
-import { initializationApi } from "./music";
-import { useAuthStore } from "../stores/auth";
+import { apiRequest } from "./http"
+import { API_ROUTES as R } from "./endpoints"
+import { initializationApi } from "./music"
+import { useAuthStore } from "../stores/auth"
 import type {
   FnUser,
   InitializationPrepareResponse,
   InitializationState,
   LoginResult,
   SysConfig,
-} from "./models";
+} from "./models"
 
-export { initializationApi };
+export { initializationApi }
 
-/** 获取系统配置（含 nasOAuth.clientId / serverName） */
+/** 获取系统配置（含 nasOAuth.clientId / serverName）；登录前接口，不携带旧 token */
 export function getSysConfig(): Promise<SysConfig> {
-  return apiRequest<SysConfig>("GET", R.sys.config);
+  return apiRequest<SysConfig>("GET", R.sys.config, undefined, { skipAuth: true })
 }
 
-/** SSO 授权码换取登录态 */
+/** SSO 授权码换取登录态（登录接口，不携带旧 token） */
 export function authLogin(code: string, deviceId: string): Promise<LoginResult> {
-  return apiRequest<LoginResult>("POST", R.user.authLogin, { code, deviceId });
+  return apiRequest<LoginResult>(
+    "POST",
+    R.user.authLogin,
+    { code, deviceId },
+    { skipAuth: true },
+  )
 }
 
 /** SHA-256 hex（Web Crypto） */
 export async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input))
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+    .join("")
 }
 
-/** 用户名密码登录（password 为 sha256 hex，与 web 端一致） */
+/** 用户名密码登录（password 为 sha256 hex，与 web 端一致；不携带旧 token） */
 export function passwordLogin(
   username: string,
   password: string,
   deviceId: string,
 ): Promise<LoginResult> {
   return sha256Hex(password).then((hashed) =>
-    apiRequest<LoginResult>("POST", R.user.passwordLogin, {
-      username,
-      password: hashed,
-      deviceId,
-    }),
-  );
+    apiRequest<LoginResult>(
+      "POST",
+      R.user.passwordLogin,
+      {
+        username,
+        password: hashed,
+        deviceId,
+      },
+      { skipAuth: true },
+    ),
+  )
 }
 
 /** 当前登录用户 */
 export function getCurrentUser(): Promise<FnUser> {
-  return apiRequest<FnUser>("GET", R.user.me);
+  return apiRequest<FnUser>("GET", R.user.me)
 }
 
 /** 登出 */
 export function logout(): Promise<unknown> {
-  return apiRequest("POST", R.user.logout);
+  return apiRequest("POST", R.user.logout)
 }
 
 /* ==================== 初始化（首次使用向导） ==================== */
 
 /** 应用是否已初始化 */
 export function getInitializationState(): Promise<InitializationState> {
-  return initializationApi.state();
+  return initializationApi.state()
 }
 
 /** 用 NAS SSO 授权码创建初始化会话（返回 sessionId + 管理员信息） */
 export function prepareInitialization(req: {
-  code: string;
-  deviceId: string;
+  code: string
+  deviceId: string
 }): Promise<InitializationPrepareResponse> {
-  return initializationApi.prepare(req);
+  return initializationApi.prepare(req)
 }
 
 /** 确认初始化（设置管理员账号/服务器名），返回登录态 */
 export function confirmInitialization(req: {
-  sessionId: string;
-  user: { name: string; password: string };
-  server: { name: string; lang: string };
+  sessionId: string
+  user: { name: string; password: string }
+  server: { name: string; lang: string }
 }): Promise<LoginResult> {
-  return initializationApi.confirm(req);
+  return initializationApi.confirm(req)
 }
 
 /**
@@ -98,14 +108,14 @@ export function confirmInitialization(req: {
  * 桌面端在 Rust 侧通过 on_navigation 拦截该跳转提取 code。
  */
 export async function buildNasOauthUrl(): Promise<string> {
-  const auth = useAuthStore();
-  const cfg = await getSysConfig();
-  const clientId = cfg.nasOAuth?.clientId;
+  const auth = useAuthStore()
+  const cfg = await getSysConfig()
+  const clientId = cfg.nasOAuth?.clientId
   if (!clientId) {
-    throw new Error("NAS 未返回 OAuth clientId，无法使用 NAS 登录");
+    throw new Error("NAS 未返回 OAuth clientId，无法使用 NAS 登录")
   }
-  const origin = cfg.nasOAuth?.url || new URL(auth.serverUrl).origin;
-  const redirectUri = encodeURIComponent(`${origin}/music/oauth/result`);
-  const appName = encodeURIComponent("飞牛音乐");
-  return `${origin.replace(/\/+$/, "")}/signin?client_id=${encodeURIComponent(clientId)}&redirect_uri=${redirectUri}&app_name=${appName}`;
+  const origin = cfg.nasOAuth?.url || new URL(auth.serverUrl).origin
+  const redirectUri = encodeURIComponent(`${origin}/music/oauth/result`)
+  const appName = encodeURIComponent("飞牛音乐")
+  return `${origin.replace(/\/+$/, "")}/signin?client_id=${encodeURIComponent(clientId)}&redirect_uri=${redirectUri}&app_name=${appName}`
 }

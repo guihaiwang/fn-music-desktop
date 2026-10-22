@@ -239,19 +239,19 @@ export const genreApi = {
 /* ==================== 初始化 /initialization ==================== */
 
 export const initializationApi = {
-  /** GET /initialization/state —— 应用是否已初始化 */
+  /** GET /initialization/state —— 应用是否已初始化（登录前接口，不携带旧 token） */
   state(): Promise<InitializationState> {
-    return apiRequest("GET", R.initialization.state)
+    return apiRequest("GET", R.initialization.state, undefined, { skipAuth: true })
   },
 
   /** POST /initialization/prepare —— NAS SSO 授权码创建初始化会话（首次使用） */
   prepare(req: { code: string; deviceId: string }): Promise<InitializationPrepareResponse> {
-    return apiRequest("POST", R.initialization.prepare, req)
+    return apiRequest("POST", R.initialization.prepare, req, { skipAuth: true })
   },
 
   /** POST /initialization/confirm —— 确认初始化（设置管理员账号/服务器名），返回登录态 */
   confirm(req: InitializationConfirmRequest): Promise<{ userToken: string; user: MusicUser }> {
-    return apiRequest("POST", R.initialization.confirm, req)
+    return apiRequest("POST", R.initialization.confirm, req, { skipAuth: true })
   },
 }
 

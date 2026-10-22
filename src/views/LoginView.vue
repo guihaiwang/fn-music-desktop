@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { useRouter } from "vue-router"
 import { useAuthStore } from "../stores/auth"
 import { authLogin, buildNasOauthUrl, getCurrentUser, getSysConfig, passwordLogin } from "../api/auth"
+import { ApiError } from "../api/http"
 import type { LoginResult } from "../api/types"
 import { getDeviceId } from "../utils/device"
 import { message } from "../components/message/message"
@@ -146,6 +147,9 @@ function onServerSelected(url: string): void {
  * 3. 再拉一次 /user/me 补全用户信息（登录接口返回的 user 可能缺字段）
  */
 async function completeLogin(result: LoginResult) {
+  if (!result?.userToken) {
+    throw new Error("登录响应异常：未返回 userToken")
+  }
   auth.setSession(result.userToken, result.user)
   void (async () => {
     try {
@@ -158,8 +162,13 @@ async function completeLogin(result: LoginResult) {
   try {
     const me = await getCurrentUser()
     if (me) auth.setSession(result.userToken, me)
-  } catch {
-    /* /user/me 失败不阻塞进入主页，保留登录接口返回的用户信息 */
+  } catch (e) {
+    // token 无效时不能带着坏会话进主页，否则后续请求会反复触发 120001
+    if (e instanceof ApiError && e.unauthorized) {
+      auth.clearSession()
+      throw e
+    }
+    /* 网络类失败不阻塞进入主页，保留登录接口返回的用户信息 */
   }
   router.replace({ name: "home" })
 }
