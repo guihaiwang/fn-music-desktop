@@ -10,6 +10,8 @@ pub mod audio_cache;
 /// 局域网服务器发现（mDNS `_trim_music._tcp`）
 pub mod discovery;
 pub mod dns;
+/// 系统媒体会话（Windows SMTC / macOS Now Playing / Linux MPRIS）
+pub mod media_session;
 pub mod nas_http;
 pub mod nas_image;
 pub mod net_diag;
@@ -80,6 +82,10 @@ pub fn run() {
                     .title_bar_style(tauri::TitleBarStyle::Overlay);
             }
             let window = win_builder.build()?;
+
+            // 系统媒体会话延迟到首次播放时再登记（见 media_session::update），
+            // 启动阶段只按上限清理一次历史封面缓存
+            media_session::evict_covers(app.handle());
 
             #[cfg(target_os = "macos")]
             {
@@ -192,6 +198,7 @@ pub fn run() {
             nas_image::fetch_nas_image,
             net_diag::net_probe,
             player::player_load,
+            player::player_preview,
             player::player_play,
             player::player_pause,
             player::player_toggle,

@@ -422,6 +422,7 @@ import type {
 } from '../../api/models'
 import { useAuthStore } from '../../stores/auth'
 import { useUpdaterStore } from '../../stores/updater'
+import { useTaskPollStore } from '../../stores/taskPoll'
 import { getAccentColor, setAccentColor } from '../../utils/theme'
 import { message } from '../../components/message/message'
 import Scrollbar from '../../components/Scrollbar.vue'
@@ -451,6 +452,7 @@ const UnlockIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
 
 const auth = useAuthStore()
 const updater = useUpdaterStore()
+const taskPoll = useTaskPollStore()
 
 /* ==================== 分组导航 ==================== */
 type GroupKey = 'server' | 'user' | 'library' | 'users' | 'cache' | 'about'
@@ -669,10 +671,13 @@ async function loadLibraries(force = false): Promise<void> {
 async function scanLibrary(lib: SharedLibrary): Promise<void> {
     if (libBusy.value) return
     libBusy.value = true
+    // 先登记监听（记录旧任务 baseline），再发扫描请求；完成提示由 taskPoll store 统一处理
+    const watch = taskPoll.beginScanWatch(lib.guid)
     try {
         await sharedLibraryApi.scan({ guid: lib.guid })
         message.success(`已开始扫描「${lib.name || lib.path}」`)
     } catch (e) {
+        watch.cancel()
         message.error(e instanceof Error ? e.message : '触发扫描失败')
     } finally {
         libBusy.value = false
@@ -683,10 +688,12 @@ async function scanLibrary(lib: SharedLibrary): Promise<void> {
 async function scanAllLibraries(): Promise<void> {
     if (libBusy.value) return
     libBusy.value = true
+    const watch = taskPoll.beginScanWatch()
     try {
         await sharedLibraryApi.scanAll()
         message.success('已开始全量扫描')
     } catch (e) {
+        watch.cancel()
         message.error(e instanceof Error ? e.message : '触发全量扫描失败')
     } finally {
         libBusy.value = false

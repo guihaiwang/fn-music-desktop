@@ -17,6 +17,8 @@ export interface PlayerLoadTrack {
   title?: string
   artist?: string
   album?: string
+  /** 专辑封面标识（Rust 侧带鉴权下载后用于系统媒体会话） */
+  coverId?: string
   /** 毫秒（转码流时长可能不准，优先用列表里的 duration） */
   durationMs?: number
 }
@@ -67,6 +69,18 @@ export function playerLoad(
   return invoke("player_load", { req: { serverUrl, token, ...track } })
 }
 
+/**
+ * 仅把当前曲目登记到系统媒体面板（不加载音频）。
+ * 启动时恢复播放队列后调用，让面板直接显示上次的曲目。
+ */
+export function playerPreview(
+  serverUrl: string,
+  token: string,
+  track: PlayerLoadTrack,
+): Promise<void> {
+  return invoke("player_preview", { req: { serverUrl, token, ...track } })
+}
+
 export function playerPlay(): Promise<void> {
   return invoke("player_play")
 }
@@ -107,4 +121,22 @@ export function onPlayerProgress(
   handler: (payload: PlayerProgressEvent) => void,
 ): Promise<UnlistenFn> {
   return listen<PlayerProgressEvent>("player-progress", (e) => handler(e.payload))
+}
+
+/** 系统媒体面板「下一首」（由 Rust 侧 souvlaki 事件转发） */
+export function onMediaNext(handler: () => void): Promise<UnlistenFn> {
+  return listen("media-next", () => handler())
+}
+
+/** 系统媒体面板「上一首」（由 Rust 侧 souvlaki 事件转发） */
+export function onMediaPrevious(handler: () => void): Promise<UnlistenFn> {
+  return listen("media-previous", () => handler())
+}
+
+/**
+ * 系统媒体面板「播放」：Rust 侧没有已加载音源时发出，
+ * 由前端按当前队列加载曲目（启动恢复队列后的首次播放）。
+ */
+export function onMediaPlay(handler: () => void): Promise<UnlistenFn> {
+  return listen("media-play", () => handler())
 }

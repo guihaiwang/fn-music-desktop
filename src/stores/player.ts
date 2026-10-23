@@ -1,20 +1,26 @@
 /**
- * 播放器 store：播放队列 + 引擎状态镜像 + MediaSession。
+ * 播放器 store：播放队列 + 引擎状态镜像。
  *
  * - 引擎在 Rust 主进程（symphonia + rodio），这里只发命令、收事件
  * - 队列：playAll(list, start) 整表入队，next/prev 顺序切换；ended 自动下一首
  * - 凭据：从 auth store 取 serverUrl/token，每次 load 携带
+ * - 系统媒体会话（SMTC/Now Playing/MPRIS）由 Rust 侧 souvlaki 同步，
+ *   这里只接收上一首/下一首事件
  * - 浏览器预览（无 Tauri）下 invoke 会失败，静默降级为仅记录
  */
 import { defineStore } from "pinia"
 import { computed, ref, watch } from "vue"
 import type { RoamState, Track } from "../api/models"
 import {
+  onMediaNext,
+  onMediaPlay,
+  onMediaPrevious,
   onPlayerProgress,
   onPlayerState,
   playerLoad,
   playerPause,
   playerPlay,
+  playerPreview,
   playerSeek,
   playerSetVolume,
   playerStop,
@@ -163,6 +169,7 @@ export const usePlayerStore = defineStore("player", () => {
       title: t.title,
       artist: (t.artists ?? []).map((a) => a.name).join(" / "),
       album: t.album?.name ?? "",
+      coverId: t.coverId || t.album?.coverId || undefined,
       format: t.audioSpec?.format ?? "",
       durationMs: t.duration > 0 ? t.duration : undefined,
     }
@@ -178,7 +185,6 @@ export const usePlayerStore = defineStore("player", () => {
     position.value = 0
     buffered.value = 0 // 换曲：旧的已缓冲进度作废
     duration.value = (t.duration ?? 0) / 1000
-    updateMediaSession(t)
     try {
       await playerLoad(auth.serverUrl, auth.token, trackMeta(t))
     } catch (e) {
@@ -569,6 +575,13 @@ export const usePlayerStore = defineStore("player", () => {
     if (started) return
     started = true
     await onPlayerState(onState)
+    // 系统媒体面板的上一首/下一首：Rust 侧只负责转发事件，队列逻辑仍在这里
+    await onMediaNext(() => void next())
+    await onMediaPrevious(() => void prev())
+    // 系统媒体面板的「播放」：启动预览态下 Rust 没有音源，这里按队列加载当前曲目
+    await onMediaPlay(() => {
+      if (!playing.value) void toggle()
+    })
     await onPlayerProgress((p) => {
       if (p.guid && current.value && p.guid !== current.value.guid) return
       if (uiDragging.value) return // 拖动中不回写
@@ -579,25 +592,10 @@ export const usePlayerStore = defineStore("player", () => {
       buffered.value = Math.max(0, Math.min(b, p.duration > 0 ? p.duration : b))
     })
     invokeSafe(playerSetVolume(volume.value))
-  }
-
-  /* ==================== MediaSession（系统媒体键/锁屏） ==================== */
-
-  function updateMediaSession(t: Track): void {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: t.title,
-        artist: (t.artists ?? []).map((a) => a.name).join(" / "),
-        album: t.album?.name ?? "",
-      })
-      navigator.mediaSession.setActionHandler("play", () => void toggle())
-      navigator.mediaSession.setActionHandler("pause", () => void toggle())
-      navigator.mediaSession.setActionHandler("previoustrack", () => void prev())
-      navigator.mediaSession.setActionHandler("nexttrack", () => void next())
-    } catch {
-      /* ignore */
-    }
+    // 启动时恢复了队列：先把当前曲目登记到系统媒体面板（不加载音频，
+    // 从面板点播放时由 media-play 事件走正常加载流程）
+    const cur = current.value
+    if (cur) invokeSafe(playerPreview(auth.serverUrl, auth.token, trackMeta(cur)))
   }
 
   return {

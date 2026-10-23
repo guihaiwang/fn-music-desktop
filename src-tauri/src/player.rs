@@ -63,6 +63,9 @@ pub struct LoadTrackRequest {
     pub artist: String,
     #[serde(default)]
     pub album: String,
+    /// 专辑封面标识（用于系统媒体会话封面；空表示无封面）
+    #[serde(default)]
+    pub cover_id: String,
     /// 毫秒；转码流 n_frames 可能不准，前端已知时长时传
     #[serde(default)]
     pub duration_ms: Option<f64>,
@@ -638,6 +641,10 @@ pub struct Player {
     shared: Arc<EngineShared>,
     state: Mutex<PlayState>,
     volume: Mutex<f32>,
+    /// 当前曲目的系统媒体会话封面（本地 `file://` URL，异步下载）
+    cover: Mutex<Option<String>>,
+    /// 启动预览态：仅把恢复的队列曲目登记到系统媒体面板，尚未加载音源
+    previewing: AtomicBool,
     app: tauri::AppHandle,
 }
 
@@ -708,6 +715,8 @@ impl Player {
             }),
             state: Mutex::new(PlayState::Stopped),
             volume: Mutex::new(volume.clamp(0.0, 1.0)),
+            cover: Mutex::new(None),
+            previewing: AtomicBool::new(false),
             app,
         })
     }
@@ -716,7 +725,80 @@ impl Player {
 
     fn emit(&self, payload: StatePayload) {
         *self.state.lock().unwrap() = payload.state.clone();
+        // 同步系统媒体会话：曲目信息、封面、播放状态与当前进度
+        let cover = self.cover.lock().unwrap().clone();
+        crate::media_session::update(
+            &self.app,
+            &payload.title,
+            &payload.artist,
+            &payload.album,
+            payload.duration,
+            &payload.state,
+            payload.position,
+            cover.as_deref(),
+        );
         let _ = self.app.emit("player-state", payload);
+    }
+
+    /// 封面异步下载完成后刷新系统媒体会话（不向前端重发 player-state）
+    pub fn set_cover(&self, cover_url: Option<String>) {
+        {
+            *self.cover.lock().unwrap() = cover_url;
+        }
+        self.refresh_media();
+    }
+
+    /// 异步下载封面并刷新系统媒体会话。
+    /// generation 用于丢弃旧曲目的回写（切歌/停止后 generation 会变化）。
+    fn spawn_cover_fetch(
+        &self,
+        server_url: String,
+        token: String,
+        cover_id: String,
+        generation: u64,
+    ) {
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let Some(url) = crate::media_session::cache_cover(&app, &server_url, &token, &cover_id)
+            else {
+                eprintln!("[media] 封面缓存失败，跳过: coverId={cover_id}");
+                return;
+            };
+            eprintln!("[media] 封面已就绪: {url}");
+            let Some(host) = app.try_state::<PlayerHost>() else {
+                return;
+            };
+            let guard = host.0.lock().unwrap();
+            let Some(player) = guard.as_ref() else {
+                return;
+            };
+            if player.shared.generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            player.set_cover(Some(url));
+        });
+    }
+
+    /// 按当前曲目/状态单独刷新媒体会话
+    fn refresh_media(&self) {
+        let mut state = self.state.lock().unwrap().clone();
+        // 启动预览态：引擎还没加载，面板按「暂停」登记以保证可见；
+        // 真正 load 时 previewing 会复位，之后按引擎实际状态同步。
+        if self.previewing.load(Ordering::SeqCst) {
+            state = PlayState::Paused;
+        }
+        let payload = self.state_payload(state, None);
+        let cover = self.cover.lock().unwrap().clone();
+        crate::media_session::update(
+            &self.app,
+            &payload.title,
+            &payload.artist,
+            &payload.album,
+            payload.duration,
+            &payload.state,
+            payload.position,
+            cover.as_deref(),
+        );
     }
 
     fn state_payload(&self, state: PlayState, message: Option<String>) -> StatePayload {
@@ -735,6 +817,9 @@ impl Player {
 
     /// 取消旧任务：cancel 置位、Abort、清队列、退出转码会话
     fn teardown(&self) {
+        self.previewing.store(false, Ordering::SeqCst);
+        // 换曲/停止时先丢弃上一首封面，避免系统面板短暂显示旧图
+        *self.cover.lock().unwrap() = None;
         self.shared.generation.fetch_add(1, Ordering::SeqCst);
         if let Some(tx) = self.shared.cmd_tx.lock().unwrap().take() {
             let _ = tx.send(Cmd::Abort);
@@ -814,6 +899,46 @@ impl Player {
 
     /* ---------- 对外操作 ---------- */
 
+    /// 是否已有加载的音源（播放/暂停/Ended 都算；停止或未加载时为 false）
+    pub fn has_source(&self) -> bool {
+        self.shared.source.lock().unwrap().is_some()
+    }
+
+    /// 仅把当前曲目登记到系统媒体面板（不加载音频）。
+    ///
+    /// 启动时恢复了播放队列后调用：面板直接显示上次的曲目与封面，
+    /// 用户从面板点播放时，由前端收到 `media-play` 后按队列加载。
+    /// 已有音源时忽略，避免旧队列覆盖正在播放的曲目。
+    pub fn preview(&self, req: LoadTrackRequest) -> Result<(), String> {
+        if req.guid.is_empty() {
+            return Err("缺少曲目 guid".into());
+        }
+        if self.has_source() {
+            return Ok(());
+        }
+
+        let generation = self.shared.generation.load(Ordering::SeqCst);
+        *self.shared.meta.lock().unwrap() = TrackMeta {
+            guid: req.guid.clone(),
+            title: if req.title.is_empty() {
+                req.guid.clone()
+            } else {
+                req.title.clone()
+            },
+            artist: req.artist.clone(),
+            album: req.album.clone(),
+        };
+        *self.shared.duration.lock().unwrap() = req.duration_ms.unwrap_or(0.0) / 1000.0;
+        *self.cover.lock().unwrap() = crate::media_session::default_cover_url(&self.app);
+        self.previewing.store(true, Ordering::SeqCst);
+        self.refresh_media();
+
+        if !req.cover_id.is_empty() {
+            self.spawn_cover_fetch(req.server_url, req.token, req.cover_id, generation);
+        }
+        Ok(())
+    }
+
     pub fn load(&self, req: LoadTrackRequest) -> Result<(), String> {
         if req.guid.is_empty() {
             return Err("缺少曲目 guid".into());
@@ -863,7 +988,20 @@ impl Player {
             }
         }
 
+        // 先挂内置默认封面：无 coverId 或封面下载失败时，系统媒体会话仍显示兜底封面
+        *self.cover.lock().unwrap() = crate::media_session::default_cover_url(&self.app);
         self.emit(self.state_payload(PlayState::Loading, None));
+
+        // 封面异步下载：不阻塞起播；下载完成后刷新系统媒体会话。
+        // generation 用于避免旧曲目的封面回写到新曲目。
+        if !req.cover_id.is_empty() {
+            self.spawn_cover_fetch(
+                req.server_url.clone(),
+                req.token.clone(),
+                req.cover_id.clone(),
+                generation,
+            );
+        }
 
         // 取流线程（仅在未命中缓存时启动；命中时纯本地读取，无需网络）
         if cached_file.is_none() {
@@ -1362,6 +1500,15 @@ pub fn player_load(
     with_player(&state, |p| p.load(req))
 }
 
+/// 启动时恢复队列后，仅登记当前曲目到系统媒体面板（不加载音频）
+#[tauri::command]
+pub fn player_preview(
+    state: tauri::State<'_, PlayerHost>,
+    req: LoadTrackRequest,
+) -> Result<(), String> {
+    with_player(&state, |p| p.preview(req))
+}
+
 #[tauri::command]
 pub fn player_play(state: tauri::State<'_, PlayerHost>) -> Result<(), String> {
     with_player(&state, |p| p.play())
@@ -1462,6 +1609,8 @@ pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
                 keep_awake = playing;
             }
             if let Some(progress) = player.progress_tick() {
+                // 系统媒体面板的进度条单独节流回写（状态变化走 Player::emit）
+                crate::media_session::update_progress(&ticker_app, progress.position);
                 let _ = ticker_app.emit("player-progress", progress);
             }
         }

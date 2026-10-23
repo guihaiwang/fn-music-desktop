@@ -59,13 +59,24 @@ tauri-plugin-process = "2.4.0"
 
 [target."cfg(target_os = \"windows\")".dependencies]
 tauri-plugin-snap-layout = "1"
-# 播放期间阻止系统睡眠（SetThreadExecutionState）
-windows = { version = "0.62", features = ["Win32_System_Power"] }
+# 播放期间阻止系统睡眠（SetThreadExecutionState）+ 媒体会话线程的 WinRT 初始化
+windows = { version = "0.62", features = [
+    "Win32_System_Power",
+    "Win32_System_WinRT",
+] }
+# 系统媒体会话（Windows SMTC）
+souvlaki = "0.8"
 
 # 播放期间阻止系统睡眠（IOKit 电源断言 IOPMAssertionCreateWithName）
+# 系统媒体会话（macOS Now Playing / 远程控制）
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = "0.3"
 objc2-io-kit = "0.3"
+souvlaki = "0.8"
+
+# 系统媒体会话（Linux MPRIS）：zbus 后端为纯 Rust，避免额外的 libdbus 系统依赖
+[target.'cfg(target_os = "linux")'.dependencies]
+souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
