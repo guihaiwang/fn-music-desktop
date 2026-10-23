@@ -12,9 +12,12 @@ import { API_ROUTES as R } from "./endpoints"
 import { useAuthStore } from "../stores/auth"
 import type { FnUser, LoginResult, SysConfig } from "./models"
 
-/** 获取系统配置（含 nasOAuth.clientId / serverName）；登录前接口，不携带旧 token */
-export function getSysConfig(): Promise<SysConfig> {
-  return apiRequest<SysConfig>("GET", R.sys.config, undefined, { skipAuth: true })
+/**
+ * 获取系统配置（含 nasOAuth.clientId / serverName）；登录前接口，不携带旧 token。
+ * timeoutMs 用于登录页探测候选服务器：单个候选超时后要尽快尝试下一个。
+ */
+export function getSysConfig(timeoutMs?: number): Promise<SysConfig> {
+  return apiRequest<SysConfig>("GET", R.sys.config, undefined, { skipAuth: true, timeoutMs })
 }
 
 /** SSO 授权码换取登录态（登录接口，不携带旧 token） */

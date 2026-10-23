@@ -12,7 +12,10 @@
 
 ### 账号与网络
 
-- **两种登录方式**：飞牛 NAS SSO 授权登录，或「服务器地址 + 账号密码」
+- **两种登录方式**：飞牛 NAS SSO 授权登录，或「服务器地址 + 账号密码」；用户名默认记住
+- **服务器地址全类型支持**：IPv4 / IPv6 / 域名 / FN ID；地址可带或不带 `http(s)://`，协议由「使用https安全登录」开关决定并记忆
+- **FN ID 一键解析**：通过飞牛门户接口解析公网地址，按公网 IPv6 → 公网 IPv4 → FN Connect 中继域名的顺序自动探测并选中首个可用地址
+- **局域网服务器发现**：mDNS 自动发现同网段设备，选中后按设备协议与 IP 自动同步 https 开关并回填表单
 - **局域网 / 外网双通道**：识别 FN Connect 中继域名（`*.fnos.net` 等）后自动获取并注入 `mode=relay` 准入 Cookie，SSO 授权窗口同样注入，外网不再白屏
 - **请求全部经 Rust 侧转发**：无浏览器 CORS 限制；常驻共享 HTTP 客户端复用连接、启用 HTTP/2，可跳过自签证书校验
 - **登录态自愈**：启动进入主界面前校验 token，运行中遇到鉴权失败（HTTP 401 / 未登录码）也全局拦截 → 清会话回登录页；网络抖动不会误踢下线
@@ -43,8 +46,9 @@
 
 - **无边框自绘标题栏**（Windows：拖拽区 + 最小化 / 最大化 / 关闭，最大化对齐系统 Snap Layout）
 - **系统托盘**：关闭窗口隐藏到托盘而非退出
-- **系统媒体键与锁屏媒体信息**（MediaSession）
+- **系统媒体会话与媒体键**：Windows SMTC / macOS Now Playing 展示曲目、封面与播放状态（souvlaki）
 - **播放期间阻止系统睡眠 / 休眠**（Windows `SetThreadExecutionState`、macOS IOKit 电源断言）
+- **自动更新**：应用启动后静默检查一次，托盘 / 设置页可手动检查；发现新版本经确认后下载、确认后安装
 - 自绘滚动条、沉浸式暗色界面
 
 ## 技术栈
@@ -65,14 +69,16 @@ src/                     前端（Vue 3 + TS）
   components/            通用组件（播放栏、播放队列、歌曲表、歌词层、歌曲信息弹窗…）
   views/                 页面（登录、首页、音乐库、专辑、歌手、风格、歌单、收藏、最近、搜索）
   stores/                Pinia（auth / player / taskPoll）
-  utils/                 工具（分页、菜单动作、歌单弹窗、首屏快捷播放…）
+  utils/                 工具（服务器地址解析、分页、菜单动作、歌单弹窗…）
   assets/                图标与静态素材
 src-tauri/               桌面端与原生能力（Rust）
   src/player.rs          原生播放引擎与缓冲
   src/audio_cache.rs     播放缓存（LRU / 原子提交）
   src/nas_http.rs        NAS 请求转发与共享 HTTP 客户端
   src/relay.rs           FN Connect 中继判定与准入 Cookie
-  src/sso/               登录授权窗口（WebView）
+  src/sso_win.rs         登录授权窗口（WebView）
+  src/discovery.rs       局域网服务器发现（mDNS）
+  src/media_session.rs   系统媒体会话（Windows SMTC / macOS Now Playing）
   src/power.rs           播放期间阻止系统睡眠
   src/task_poll.rs       服务端任务（刮削等）轮询与事件推送
   src/dns.rs             网络诊断用的 DNS 兜底解析

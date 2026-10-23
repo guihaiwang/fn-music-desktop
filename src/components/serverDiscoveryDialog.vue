@@ -25,7 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  select: [url: string]
+  select: [url: string, name: string]
 }>()
 
 /** 是否正在搜索 */
@@ -67,9 +67,9 @@ async function discover(): Promise<void> {
   }
 }
 
-/** 点击设备：把地址抛给父组件并关闭弹窗 */
+/** 点击设备：把地址与设备名抛给父组件并关闭弹窗 */
 function choose(server: DiscoveredServer): void {
-  emit("select", server.url)
+  emit("select", server.url, server.name)
   emit("close")
 }
 

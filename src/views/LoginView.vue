@@ -8,6 +8,16 @@ import { authLogin, buildNasOauthUrl, getCurrentUser, getSysConfig, passwordLogi
 import { ApiError } from "../api/http"
 import type { LoginResult } from "../api/types"
 import { getDeviceId } from "../utils/device"
+import {
+  buildDirectUrl,
+  isFnId,
+  makeServerConfig,
+  normalizeServerInput,
+  readServerConfig,
+  resolveFnIdCandidates,
+  saveServerConfig,
+  type ServerConfigSource,
+} from "../utils/serverAddress"
 import { message } from "../components/message/message"
 import AuthBackground from "../components/AuthBackground.vue"
 import ServerDiscoveryDialog from "../components/serverDiscoveryDialog.vue"
@@ -90,52 +100,210 @@ function startTypewriter() {
 const router = useRouter()
 const auth = useAuthStore()
 
-const serverInput = ref(auth.serverUrl)
+/** 上次成功保存的服务器连接信息（表单显示值与实际连接信息分离存储） */
+const savedConfig = readServerConfig()
+const serverInput = ref(savedConfig?.display || normalizeServerInput(auth.serverUrl))
 const username = ref(localStorage.getItem("fnm.username") ?? "")
 const password = ref("")
-const rememberMe = ref(true)
+/** 「使用https安全登录」：优先取已保存连接信息的协议，其次记忆值，旧配置按地址前缀推断 */
+const useHttps = ref(
+  savedConfig
+    ? savedConfig.scheme === "https"
+    : localStorage.getItem("fnm.useHttps") !== null
+      ? localStorage.getItem("fnm.useHttps") === "1"
+      : /^https:\/\//i.test(auth.serverUrl),
+)
 const showPassword = ref(false)
 
 const submitting = ref(false)
 const ssoWaiting = ref(false)
+/** 正在解析/探测服务器地址（含 FN ID 查询多个候选） */
+const resolving = ref(false)
 const showForgot = ref(false)
 /** 局域网服务器发现弹窗显隐 */
 const showDiscover = ref(false)
 
 let unlistenSso: UnlistenFn | null = null
 let unlistenSsoClosed: UnlistenFn | null = null
+/** 进行中的服务器解析任务：失焦校验与登录提交并发时复用同一次探测 */
+let resolveTask: Promise<boolean> | null = null
 
-function ensureServer(): boolean {
-  const raw = serverInput.value.trim()
-  const normalized = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`
-  try {
-    const u = new URL(normalized)
-    if (!u.hostname) throw new Error("bad host")
-    auth.setServer(normalized)
-    return true
-  } catch {
-    message.error("服务器地址无效，请检查")
-    return false
-  }
+/**
+ * 「使用https安全登录」切换：记忆选择，地址框只保留去协议的纯文本。
+ * 实际连接协议在失焦/提交时按开关重新拼接；FN ID 与发现设备名称显示不变。
+ */
+function onUseHttpsChange() {
+  localStorage.setItem("fnm.useHttps", useHttps.value ? "1" : "0")
+  const normalized = normalizeServerInput(serverInput.value)
+  if (normalized) serverInput.value = normalized
 }
 
-async function checkServer() {
-  if (!ensureServer()) return
+/**
+ * 地址框失焦时归一化显示并落盘：
+ * - 去掉用户手输的 http:// / https:// 前缀（协议只由开关决定）；
+ * - 输入带协议时同步开关并记忆；
+ * - 直连 IP/域名立即保存一份连接信息，探测成功后补名称。
+ * FN ID 与局域网设备名称保持原样，等解析/探测成功后由 prepareServer 保存。
+ */
+function normalizeServerDisplay() {
+  const raw = serverInput.value.trim()
+  if (!raw) return
+  const hasScheme = /^https?:\/\//i.test(raw)
+  const normalized = normalizeServerInput(raw)
+  if (!normalized) return
+  if (hasScheme) {
+    useHttps.value = /^https:\/\//i.test(raw)
+    localStorage.setItem("fnm.useHttps", useHttps.value ? "1" : "0")
+  }
+  serverInput.value = normalized
+
+  const saved = readServerConfig()
+  // 已保存的 FN ID / 发现设备名称：不要当成直连地址覆盖
+  if (saved && saved.display === normalized) return
+  if (isFnId(normalized)) return
   try {
-    const cfg = await getSysConfig()
-    // 记录登录服务器信息（serverName），供侧边栏等处展示
-    auth.setServerName(cfg.serverName || "")
-  } catch (e) {
-    message.error(e instanceof Error ? e.message : String(e))
+    saveServerConfig(makeServerConfig(normalized, buildDirectUrl(normalized, useHttps.value), "input"))
+  } catch {
+    // 非法地址交给 prepareServer 统一提示
   }
 }
 
 /**
- * 发现弹窗选中服务器：把地址回填到输入框并关闭弹窗。
+ * 解析服务器输入并按优先级探测候选地址，成功后把可用地址写入 auth store。
+ * 表单显示值（display）与请求地址分离：
+ * - 用户输入 IP/域名：显示去协议文本，请求按 https 开关拼接；
+ * - FN ID：显示保持 FN ID，请求使用解析出的公网候选；
+ * - 局域网发现：显示设备名称，请求使用发现到的 IP/端口。
+ */
+function prepareServer(): Promise<boolean> {
+  if (resolveTask) return resolveTask
+  resolveTask = doPrepareServer().finally(() => {
+    resolveTask = null
+  })
+  return resolveTask
+}
+
+/** prepareServer 的实际执行体；异常统一转成用户提示 */
+async function doPrepareServer(): Promise<boolean> {
+  const raw = serverInput.value.trim()
+  if (!raw) {
+    message.warning("请输入 NAS 服务器地址")
+    return false
+  }
+  resolving.value = true
+  // 未经失焦直接提交时，同样按输入里带的协议同步开关
+  if (/^https?:\/\//i.test(raw)) {
+    useHttps.value = /^https:\/\//i.test(raw)
+    localStorage.setItem("fnm.useHttps", useHttps.value ? "1" : "0")
+  }
+  const previous = auth.serverUrl
+  const normalized = normalizeServerInput(raw)
+  const saved = readServerConfig()
+  const savedDisplay = saved && saved.display === normalized ? saved : null
+  try {
+    let candidates: string[]
+    let source: ServerConfigSource
+    let display = normalized
+    let fnId: string | undefined
+
+    if (savedDisplay?.source === "discovery") {
+      // 发现设备：显示保持设备名称，请求用保存的 IP/端口，协议跟随开关
+      source = "discovery"
+      display = savedDisplay.display
+      const scheme = useHttps.value ? "https" : "http"
+      const address = savedDisplay.host.includes(":")
+        ? `[${savedDisplay.host}]`
+        : savedDisplay.host
+      candidates = [`${scheme}://${address}${savedDisplay.port ? `:${savedDisplay.port}` : ""}`]
+    } else if (savedDisplay?.source === "fnid" && savedDisplay.fnId) {
+      // FN ID：每次重新解析公网地址（IP 可能变化），表单仍显示 FN ID
+      source = "fnid"
+      fnId = savedDisplay.fnId
+      candidates = await resolveFnIdCandidates(savedDisplay.fnId, useHttps.value)
+    } else if (isFnId(normalized)) {
+      source = "fnid"
+      fnId = normalized
+      candidates = await resolveFnIdCandidates(normalized, useHttps.value)
+    } else {
+      // 用户输入的 IP/域名：直接按开关拼接
+      source = "input"
+      candidates = [buildDirectUrl(normalized, useHttps.value)]
+    }
+
+    // FN ID：解析出候选后先落盘，保证即使全部候选暂时不可达也保留解析结果
+    if (source === "fnid" && fnId && candidates.length > 0) {
+      const draft = makeServerConfig(fnId, candidates[0], "fnid", savedDisplay?.name)
+      draft.fnId = fnId
+      draft.candidates = candidates
+      saveServerConfig(draft)
+    }
+
+    let lastError: unknown = null
+    for (const url of candidates) {
+      auth.setServer(url)
+      try {
+        // 单个候选只等 4s：IPv6 不可达时不能长时间卡住后续候选
+        const cfg = await getSysConfig(4000)
+        auth.setServerName(cfg.serverName || "")
+        // 表单显示值保持不变：去协议文本 / FN ID / 发现设备名称
+        serverInput.value = display
+        const config = makeServerConfig(
+          display,
+          url,
+          source,
+          source === "discovery" ? (savedDisplay?.name || cfg.serverName) : cfg.serverName,
+        )
+        if (source === "fnid") {
+          // FN ID 额外保存解析结果（host/port 已在 config 中，candidates 保留全部公网候选）
+          config.fnId = fnId
+          config.candidates = candidates
+        }
+        saveServerConfig(config)
+        return true
+      } catch (e) {
+        lastError = e
+      }
+    }
+    // 全部候选不可用：恢复原地址，避免把连不上的地址留在本地配置里
+    auth.setServer(previous)
+    throw lastError ?? new Error("无法连接到服务器")
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : String(e))
+    return false
+  } finally {
+    resolving.value = false
+  }
+}
+
+/** 地址输入框失焦：归一化显示并探测服务器可用性 */
+async function checkServer() {
+  normalizeServerDisplay()
+  await prepareServer()
+}
+
+/**
+ * 发现弹窗选中服务器：
+ * - 表单显示设备名称（无名称时退回 IP:端口）；
+ * - 同步「使用https安全登录」开关；
+ * - 把名称、协议、IP、端口持久化，后续请求按保存的信息拼接。
  * 仅回填，不自动发起登录（登录仍由用户主动提交）。
  */
-function onServerSelected(url: string): void {
-  serverInput.value = url
+function onServerSelected(url: string, name: string): void {
+  try {
+    const displayName = name.trim()
+    const config = makeServerConfig(displayName, url, "discovery", displayName || undefined)
+    if (!config.display) {
+      const address = config.host.includes(":") ? `[${config.host}]` : config.host
+      config.display = config.port ? `${address}:${config.port}` : address
+    }
+    useHttps.value = config.scheme === "https"
+    localStorage.setItem("fnm.useHttps", useHttps.value ? "1" : "0")
+    serverInput.value = config.display
+    saveServerConfig(config)
+  } catch {
+    // 地址格式异常时原样回填，交给后续解析流程兜底
+    serverInput.value = url
+  }
   showDiscover.value = false
 }
 
@@ -176,15 +344,17 @@ async function completeLogin(result: LoginResult) {
 /** 用户名密码登录 */
 async function submitPasswordLogin() {
   if (submitting.value) return
-  if (!ensureServer()) return
   if (!username.value.trim() || !password.value) {
     message.warning("请输入用户名和密码")
     return
   }
   submitting.value = true
   try {
+    // IP/域名直接按 https 开关拼接；FN ID 先解析并探测出可用地址
+    if (!(await prepareServer())) return
     const result = await passwordLogin(username.value.trim(), password.value, getDeviceId())
-    if (rememberMe.value) localStorage.setItem("fnm.username", username.value.trim())
+    // 用户名始终记住（不再依赖勾选项）
+    localStorage.setItem("fnm.username", username.value.trim())
     await completeLogin(result)
   } catch (e) {
     message.error(e instanceof Error ? e.message : String(e))
@@ -195,14 +365,17 @@ async function submitPasswordLogin() {
 
 /** 使用 NAS 账号登录（SSO，应用内授权窗口） */
 async function startNasLogin() {
-  if (ssoWaiting.value) return
-  if (!ensureServer()) return
+  if (ssoWaiting.value || submitting.value) return
+  submitting.value = true
   try {
+    if (!(await prepareServer())) return
     const url = await buildNasOauthUrl()
     await invoke("open_sso_login", { url })
     ssoWaiting.value = true
   } catch (e) {
     message.error(e instanceof Error ? e.message : String(e))
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -216,8 +389,11 @@ async function handleSsoCode(code: string) {
   ssoWaiting.value = false
   try {
     const result = await authLogin(code, getDeviceId())
-    if (rememberMe.value && username.value.trim()) {
-      localStorage.setItem("fnm.username", username.value.trim())
+    // 用户名始终记住：优先输入框内容；NAS 授权登录未填用户名时用登录返回的用户名
+    const name = username.value.trim() || result.user?.name?.trim() || ""
+    if (name) {
+      username.value = name
+      localStorage.setItem("fnm.username", name)
     }
     await completeLogin(result)
   } catch (e) {
@@ -226,7 +402,8 @@ async function handleSsoCode(code: string) {
 }
 
 onMounted(async () => {
-  void checkServer()
+  // 首次使用没有历史地址时不探测，避免误弹「请输入服务器地址」
+  if (serverInput.value.trim()) void checkServer()
   // SSO 事件仅在 Tauri 环境可用；纯浏览器预览（vite dev 直开）时忽略
   try {
     unlistenSso = await listen<string>("sso:code", (event) => {
@@ -347,8 +524,8 @@ onUnmounted(() => {
 
                 <div class="auth-form-extras">
                   <label class="auth-remember-me">
-                    <input v-model="rememberMe" type="checkbox" />
-                    <span class="auth-checkbox-box" :class="{ checked: rememberMe }">
+                    <input v-model="useHttps" type="checkbox" @change="onUseHttpsChange" />
+                    <span class="auth-checkbox-box" :class="{ checked: useHttps }">
                       <svg class="auth-checkbox-icon auth-checkbox-icon--checked" viewBox="0 0 18 18" width="18"
                         height="18" aria-hidden="true">
                         <rect x="0.5" y="0.5" width="17" height="17" rx="5" fill="#fff" />
@@ -361,7 +538,7 @@ onUnmounted(() => {
                           stroke-width="1.5" />
                       </svg>
                     </span>
-                    <span class="auth-remember-text">记住账号</span>
+                    <span class="auth-remember-text">使用https安全登录</span>
                   </label>
                   <span class="auth-forgot-link" @click="showForgot = true">忘记密码？</span>
                 </div>
@@ -369,11 +546,11 @@ onUnmounted(() => {
 
               <!-- 底部双按钮并排（原版 auth-bottom-actions 两列 grid） -->
               <div class="auth-bottom-actions auth-reveal">
-                <button class="auth-button auth-button--secondary" type="button" :disabled="ssoWaiting"
+                <button class="auth-button auth-button--secondary" type="button" :disabled="ssoWaiting || submitting"
                   @click="startNasLogin">
                   使用 NAS 登录
                 </button>
-                <button class="auth-button auth-button--primary" type="submit" :disabled="submitting">
+                <button class="auth-button auth-button--primary" type="submit" :disabled="submitting || resolving">
                   {{ submitting ? "登录中..." : "登录" }}
                 </button>
               </div>
