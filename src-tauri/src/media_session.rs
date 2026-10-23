@@ -13,8 +13,8 @@ use souvlaki::{
 };
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -27,8 +27,39 @@ const PROGRESS_INTERVAL_MS: u64 = 900;
 /// 上次进度回写时间（Unix 毫秒）
 static LAST_PROGRESS_MS: AtomicU64 = AtomicU64::new(0);
 
-/// 懒初始化锁：避免首次播放时多个线程（解码/封面）同时登记媒体会话
-static INIT_LOCK: Mutex<()> = Mutex::new(());
+/// 主线程 ID（setup 阶段记录）：SMTC 会话必须与窗口所属的 UI 线程绑定
+static MAIN_THREAD_ID: OnceLock<std::thread::ThreadId> = OnceLock::new();
+
+/// 记录应用主线程（在 setup 阶段调用一次）
+pub fn mark_main_thread() {
+    let _ = MAIN_THREAD_ID.set(std::thread::current().id());
+}
+
+/// 当前线程是否为主线程（setup 阶段记录的线程）
+fn is_main_thread() -> bool {
+    MAIN_THREAD_ID
+        .get()
+        .is_some_and(|id| *id == std::thread::current().id())
+}
+
+/// 把系统媒体会话操作调度到主线程执行（已在主线程则同步执行）。
+///
+/// SMTC 由主窗口所属的 UI 线程持有：在解码线程 / 封面下载线程直接写入元数据，
+/// WinRT 可能静默丢弃更新（面板停留在上一次的曲目）。这里统一排队到主线程，
+/// 保证初始化与后续更新都发生在同一个线程上。
+fn on_main_thread<F>(app: &AppHandle, f: F)
+where
+    F: FnOnce(&AppHandle) + Send + 'static,
+{
+    if is_main_thread() {
+        f(app);
+        return;
+    }
+    let handle = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || f(&handle)) {
+        eprintln!("[media] 媒体会话操作调度到主线程失败: {e}");
+    }
+}
 
 /// 懒初始化系统媒体会话。
 ///
@@ -39,8 +70,9 @@ pub fn ensure_init(app: &AppHandle) {
     if app.try_state::<MediaHost>().is_some() {
         return;
     }
-    let _guard = INIT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if app.try_state::<MediaHost>().is_some() {
+    // 调用方通常已由 on_main_thread 调度；兜底再排队一次，避免在非 UI 线程创建
+    if !is_main_thread() {
+        on_main_thread(app, |app| ensure_init(app));
         return;
     }
     if let Err(e) = init(app) {
@@ -54,10 +86,6 @@ fn init(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    // 封面缓存是「用过即留」的弱数据：启动时按上限做一次 LRU 清理，
-    // 避免历史版本或长期使用累积占用磁盘。
-    evict_covers(app);
-
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| "主窗口不存在，无法初始化系统媒体会话".to_string())?;
@@ -65,7 +93,6 @@ fn init(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let hwnd = {
         // Tauri 的 HWND 与 souvlaki 的 *mut c_void 来自不同版本的 windows crate，
-        // 这里只取原始句柄值做转换。
         let handle = window
             .hwnd()
             .map_err(|e| format!("获取主窗口 HWND 失败: {e}"))?;
@@ -90,6 +117,10 @@ fn init(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| format!("绑定系统媒体事件失败: {e:?}"))?;
 
     app.manage(MediaHost(Mutex::new(Some(controls))));
+    eprintln!(
+        "[media] 系统媒体会话已登记（thread={:?}）",
+        std::thread::current().id()
+    );
     Ok(())
 }
 
@@ -165,38 +196,61 @@ pub fn update(
     position_secs: f64,
     cover_url: Option<&str>,
 ) {
-    // set_metadata 可能从解码线程/封面下载线程调用；WinRT 需要线程级初始化
-    ensure_winrt();
-    // 首次播放时才登记系统媒体会话，避免启动后出现空的媒体卡片
-    ensure_init(app);
-    let progress = Some(MediaPosition(Duration::from_secs_f64(
-        position_secs.max(0.0),
-    )));
-    let playback = match state {
-        PlayState::Playing | PlayState::Loading => MediaPlayback::Playing { progress },
-        PlayState::Paused => MediaPlayback::Paused { progress },
-        _ => MediaPlayback::Stopped,
-    };
+    // 先整理成 owned 数据，再整体调度到主线程写入（调用方可能持有播放器锁，
+    // 主线程闭包只访问媒体会话，不会反向加锁）
+    let title = title.to_string();
+    let artist = artist.to_string();
+    let album = album.to_string();
+    let state = state.clone();
+    let cover_url = cover_url.map(str::to_string);
+    let position = position_secs.max(0.0);
 
-    let metadata = MediaMetadata {
-        title: (!title.is_empty()).then_some(title),
-        artist: (!artist.is_empty()).then_some(artist),
-        album: (!album.is_empty()).then_some(album),
-        cover_url,
-        duration: (duration_secs > 0.0).then(|| Duration::from_secs_f64(duration_secs)),
-    };
+    on_main_thread(app, move |app| {
+        // WinRT 需要线程级初始化（主线程通常已是 STA，重复初始化返回错误可忽略）
+        ensure_winrt();
+        // 首次播放时才登记系统媒体会话，避免启动后出现空的媒体卡片
+        ensure_init(app);
+        eprintln!(
+            "[media] update title={title:?} state={state:?} pos={position:.1}s cover={}",
+            cover_url.is_some()
+        );
 
-    with_controls(app, |controls| {
-        if let Err(e) = controls.set_metadata(metadata) {
-            eprintln!("[media] 更新媒体元数据失败: {e:?}");
-        }
-        let _ = controls.set_playback(playback);
+        let progress = Some(MediaPosition(Duration::from_secs_f64(position)));
+        let playback = match state {
+            PlayState::Playing | PlayState::Loading => MediaPlayback::Playing { progress },
+            PlayState::Paused => MediaPlayback::Paused { progress },
+            _ => MediaPlayback::Stopped,
+        };
+
+        let metadata = MediaMetadata {
+            title: (!title.is_empty()).then_some(title.as_str()),
+            artist: (!artist.is_empty()).then_some(artist.as_str()),
+            album: (!album.is_empty()).then_some(album.as_str()),
+            cover_url: cover_url.as_deref(),
+            duration: (duration_secs > 0.0).then(|| Duration::from_secs_f64(duration_secs)),
+        };
+
+        with_controls(app, |controls| {
+            if let Err(e) = controls.set_metadata(metadata.clone()) {
+                eprintln!("[media] 更新媒体元数据失败（含封面）: {e:?}");
+                // 封面读取失败不应阻断标题/歌手：去掉封面重试一次
+                let text_only = MediaMetadata {
+                    cover_url: None,
+                    ..metadata
+                };
+                if let Err(e) = controls.set_metadata(text_only) {
+                    eprintln!("[media] 更新媒体元数据失败: {e:?}");
+                }
+            }
+            if let Err(e) = controls.set_playback(playback) {
+                eprintln!("[media] 更新播放状态失败: {e:?}");
+            }
+        });
     });
 }
 
 /// 播放中定期回写进度（内部节流；只在播放态由 ticker 调用）
 pub fn update_progress(app: &AppHandle, position_secs: f64) {
-    ensure_winrt();
     let now = now_ms();
     let last = LAST_PROGRESS_MS.load(Ordering::Relaxed);
     if now.saturating_sub(last) < PROGRESS_INTERVAL_MS {
@@ -204,11 +258,13 @@ pub fn update_progress(app: &AppHandle, position_secs: f64) {
     }
     LAST_PROGRESS_MS.store(now, Ordering::Relaxed);
 
-    let progress = Some(MediaPosition(Duration::from_secs_f64(
-        position_secs.max(0.0),
-    )));
-    with_controls(app, |controls| {
-        let _ = controls.set_playback(MediaPlayback::Playing { progress });
+    let position = position_secs.max(0.0);
+    on_main_thread(app, move |app| {
+        ensure_winrt();
+        with_controls(app, |controls| {
+            let progress = Some(MediaPosition(Duration::from_secs_f64(position)));
+            let _ = controls.set_playback(MediaPlayback::Playing { progress });
+        });
     });
 }
 
@@ -218,7 +274,7 @@ const DEFAULT_COVER: &[u8] = include_bytes!("../assets/default-cover.png");
 /// 内置默认封面的文件名（常驻，不参与淘汰）
 const DEFAULT_COVER_NAME: &str = "_default.png";
 
-/// 封面缓存上限：64 MiB。600px 封面约 50~150 KiB/张，可覆盖上千张，
+/// 封面缓存上限：16 MiB。600px 封面约 50~150 KiB/张，可覆盖上百张，
 /// 超出后按最近使用时间淘汰；封面属于可随时重新下载的弱数据，无需无限保留。
 const COVER_LIMIT_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -262,8 +318,8 @@ fn touch(path: &Path) {
     }
 }
 
-/// 按上限淘汰最久未使用的封面（启动时与每次写入后调用）
-pub fn evict_covers(app: &AppHandle) {
+/// 按上限淘汰最久未使用的封面（每次写入新封面后调用）
+fn evict_covers(app: &AppHandle) {
     // 默认封面常驻：清理前确保它存在，且不参与淘汰
     let _ = default_cover_url(app);
 

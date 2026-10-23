@@ -71,7 +71,7 @@ pub struct LoadTrackRequest {
     pub duration_ms: Option<f64>,
 }
 
-#[derive(Serialize, Clone, PartialEq)]
+#[derive(Serialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum PlayState {
     Loading,

@@ -52,6 +52,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // 记录主线程：系统媒体会话必须在主线程创建（见 media_session::ensure_init）
+            media_session::mark_main_thread();
             // 音频引擎（symphonia + rodio）：初始化失败不中断启动，命令层会报错
             app.manage(player::PlayerHost(std::sync::Mutex::new(None)));
             // 任务列表轮询宿主（保存当前轮询任务的取消信号）
@@ -82,10 +84,6 @@ pub fn run() {
                     .title_bar_style(tauri::TitleBarStyle::Overlay);
             }
             let window = win_builder.build()?;
-
-            // 系统媒体会话延迟到首次播放时再登记（见 media_session::update），
-            // 启动阶段只按上限清理一次历史封面缓存
-            media_session::evict_covers(app.handle());
 
             #[cfg(target_os = "macos")]
             {
