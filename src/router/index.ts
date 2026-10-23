@@ -3,18 +3,16 @@ import { useAuthStore } from "../stores/auth"
 import { getCurrentUser } from "../api/auth"
 import { ApiError } from "../api/http"
 import { message } from "../components/message/message"
-import LoginView from "../views/LoginView.vue"
-import HomeView from "../views/HomeView.vue"
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/", redirect: "/login" },
-    { path: "/login", name: "login", component: LoginView },
+    { path: "/login", name: "login", component: () => import("../views/LoginView.vue") },
     {
       path: "/home",
       name: "home",
-      component: HomeView,
+      component: () => import("../views/HomeView.vue"),
       meta: { requiresAuth: true },
       redirect: { name: "home-index" },
       children: [

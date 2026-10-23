@@ -65,14 +65,13 @@ pub fn run() {
             app.manage(player::PlayerHost(std::sync::Mutex::new(None)));
             // 任务列表轮询宿主（保存当前轮询任务的取消信号）
             app.manage(task_poll::TaskPollHost::default());
-            if let Err(e) = player::init(app.handle()) {
-                eprintln!("[player] 音频引擎初始化失败: {e}");
-            }
 
-            // 构建主窗口
+            // 构建主窗口（优先创建窗口，让界面尽快出现）
             let mut win_builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("飞牛音乐")
                 .disable_drag_drop_handler()
+                // 深色窗口背景：WebView 加载首屏资源前避免白色闪烁
+                .background_color(tauri::window::Color(15, 15, 15, 255))
                 .center()
                 .min_inner_size(900.0, 680.0)
                 .inner_size(1100.0, 730.0);
@@ -91,6 +90,15 @@ pub fn run() {
                     .title_bar_style(tauri::TitleBarStyle::Overlay);
             }
             let window = win_builder.build()?;
+
+            // 音频引擎初始化较重（打开系统音频设备），放到窗口创建后的后台线程，
+            // 避免阻塞首屏显示；失败不中断启动，播放命令会返回「音频输出不可用」
+            let player_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                if let Err(e) = player::init(&player_handle) {
+                    eprintln!("[player] 音频引擎初始化失败: {e}");
+                }
+            });
 
             #[cfg(target_os = "macos")]
             {

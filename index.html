@@ -6,10 +6,52 @@
     <link rel="icon" type="image/png" href="/favicon.png" sizes="32x32" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>飞牛音乐</title>
+    <!-- 首屏内联样式：JS/CSS 加载完成前先呈现与登录页开屏一致的唱片图，避免白屏 -->
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #000;
+      }
+
+      #app,
+      .boot-splash {
+        height: 100%;
+      }
+
+      /* 与登录页 auth-intro 初始帧一致：纯黑背景、居中、旋转唱片 */
+      .boot-splash {
+        position: fixed;
+        inset: 0;
+        background: #000;
+        overflow: hidden;
+      }
+
+      .boot-disc-wrap {
+        width: min(64vmin, 420px);
+        height: min(64vmin, 420px);
+        margin: auto;
+        position: absolute;
+        inset: 0;
+      }
+
+      .boot-disc {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+    </style>
   </head>
 
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="boot-splash">
+        <div class="boot-disc-wrap">
+          <img class="boot-disc" src="/src/assets/intro-disc.png" alt="" />
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 

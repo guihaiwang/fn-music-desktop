@@ -35,7 +35,7 @@ const INITIAL_DELAY = 900 // k：启动延迟
 const ICON_SHOW = 2400 // 图标动画展示时长
 const WORD_SWITCH_GAP = 200 // 轮换间隔
 const INTRO_EXIT_AT = 850
-const INTRO_DONE_AT = 1850
+const INTRO_DONE_AT = 900
 
 const scanFrames = import.meta.glob("../assets/scan-frames/*.svg", {
   eager: true,
