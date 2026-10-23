@@ -1,6 +1,5 @@
 use tauri::{
     Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
-    image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -130,9 +129,15 @@ pub fn run() {
             let updater = MenuItem::with_id(app, "updater", "检查更新", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&updater, &setting, &quit_i])?;
 
+            // 托盘图标复用编译期嵌入的默认窗口图标：不能按相对路径读 icons/，
+            // 安装后或双击 exe 时工作目录不是 src-tauri，会导致 setup 失败直接退出
+            let tray_icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or("缺少默认窗口图标")?;
             let _tray = TrayIconBuilder::new()
                 .menu(&menu)
-                .icon(Image::from_path("icons/32x32.png")?)
+                .icon(tray_icon)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "quit" => {
