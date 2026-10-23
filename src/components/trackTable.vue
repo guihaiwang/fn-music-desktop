@@ -519,14 +519,6 @@ function fmtFormat(t: Track): string {
 </template>
 
 <style scoped>
-/* 单例菜单触发器：不占布局（弹层 Teleport 到 body） */
-.row-menu-singleton {
-    position: absolute;
-    width: 0;
-    height: 0;
-    overflow: hidden;
-}
-
 .track-table {
     display: flex;
     flex-direction: column;
@@ -902,14 +894,6 @@ function fmtFormat(t: Track): string {
     height: 12px;
 }
 
-.sk-lines {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 10px;
-}
-
 .sk-index {
     width: 24px;
     height: 14px;
@@ -932,16 +916,5 @@ function fmtFormat(t: Track): string {
     width: 18px;
     height: 18px;
     border-radius: 6px;
-}
-
-.block-empty {
-    display: flex;
-    min-height: 180px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
 }
 </style>

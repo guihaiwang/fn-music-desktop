@@ -305,12 +305,6 @@ function playTrack(track: Track) {
     padding-bottom: 2px;
 }
 
-.toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
 /* 纯图标钮（排序/多选）的 svg 用 .icon-slot 固定尺寸包裹 */
 
 .icon-slot {
@@ -324,18 +318,5 @@ function playTrack(track: Track) {
     display: block;
     width: 100%;
     height: 100%;
-}
-
-
-
-
-
-
-
-
-/* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
-.fill-table {
-    flex: 1;
-    min-height: 0;
 }
 </style>

@@ -400,15 +400,8 @@ function playAlbum(album: Album) {
     height: 12px;
 }
 
+/* 通用空态块见 main.css，这里只保留网格列占位 */
 .block-empty {
     grid-column: 1 / -1;
-    display: flex;
-    min-height: 180px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
 }
 </style>

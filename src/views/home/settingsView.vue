@@ -1301,11 +1301,6 @@ onMounted(() => {
     }
 }
 
-.row--stack {
-    flex-direction: column;
-    align-items: stretch;
-}
-
 .row__info {
     min-width: 0;
     flex: 1 1 auto;
@@ -1631,53 +1626,6 @@ onMounted(() => {
     }
 }
 
-.item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    padding: 14px 16px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: var(--radius);
-    background: rgba(255, 255, 255, 0.03);
-
-}
-
-.item__main {
-    min-width: 0;
-    flex: 1 1 auto;
-}
-
-.item__name {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-    font-weight: 500;
-    color: rgba(255, 255, 255, 0.92);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.item__sub {
-    margin-top: 3px;
-    font-family: ui-monospace, Menlo, Consolas, monospace;
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.5);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.item__meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-top: 8px;
-}
-
 .tag {
     padding: 2px 8px;
     border-radius: 999px;
@@ -1689,13 +1637,6 @@ onMounted(() => {
 .tag--danger {
     background: color-mix(in srgb, var(--ds-danger) 18%, transparent);
     color: var(--ds-danger);
-}
-
-.item__ops {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: none;
 }
 
 /* ==================== 用户管理表格（静态表，无虚拟滚动；观感对齐 trackTable） ==================== */
@@ -1794,29 +1735,6 @@ onMounted(() => {
 .skeleton-row {
     height: 62px;
     border-radius: var(--radius);
-}
-
-/* ==================== 网络诊断结果 ==================== */
-.probe {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    align-items: flex-start;
-}
-
-.probe__result {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: rgba(0, 0, 0, 0.25);
-    font-family: ui-monospace, Menlo, Consolas, monospace;
-    font-size: 12px;
-    line-height: 1.6;
-    color: rgba(255, 255, 255, 0.7);
-    word-break: break-all;
 }
 
 /* ==================== 表单弹窗 ==================== */

@@ -202,13 +202,6 @@ function onRowMenuSelect(item: DropdownItem) {
 </template>
 
 <style scoped>
-.row-menu-singleton {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 .track-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -353,13 +346,6 @@ function onRowMenuSelect(item: DropdownItem) {
   font-size: 12px;
   line-height: 16px;
   color: rgba(255, 255, 255, 0.5);
-}
-
-.track-duration {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.45);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ==================== hover 行尾操作区（原版 actionNode：收藏 + 更多） ==================== */

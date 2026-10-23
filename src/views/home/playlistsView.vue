@@ -460,18 +460,4 @@ function playTrack(track: Track) {
     width: 100%;
     height: 100%;
 }
-
-.toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-</style>
-
-<style>
-/* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
-.fill-table {
-    flex: 1;
-    min-height: 0;
-}
 </style>

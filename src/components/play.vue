@@ -488,30 +488,6 @@ onMounted(() => {
     gap: 6px;
 }
 
-.volume-icon {
-    font-size: 20px;
-    color: rgba(255, 255, 255, 0.6);
-    cursor: pointer;
-    transition: color 0.15s;
-}
-
-.volume-icon:hover {
-    color: rgba(255, 255, 255, 0.9);
-}
-
-.volume-bar {
-    width: 100px;
-    height: 4px;
-    appearance: none;
-    border-radius: 999px;
-    /* 两段式胶囊（与歌词弹窗一致）：已选音量（主题色）+ 底色；--value 由模板传入（0~100%） */
-    background: linear-gradient(90deg,
-            var(--ds-accent-red) 0 var(--value, 0%),
-            rgba(255, 255, 255, 0.16) var(--value, 0%) 100%);
-    outline: none;
-    cursor: pointer;
-}
-
 .volume-value {
     font-size: 12px;
     width: 30px;
@@ -526,13 +502,5 @@ onMounted(() => {
 
 .volume-value.is-visible {
     opacity: 1;
-}
-
-.volume-bar::-webkit-slider-thumb {
-    width: 10px;
-    height: 10px;
-    appearance: none;
-    border-radius: 999px;
-    background: #fff;
 }
 </style>

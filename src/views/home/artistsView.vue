@@ -271,27 +271,6 @@ function selectArtist(artist: Artist) {
     border-right: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.sidebar-head {
-    display: flex;
-    height: 44px;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 12px 0 20px;
-}
-
-.sidebar-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.55);
-}
-
-/* 列表滚动区：占用标题栏之外的全部高度（min-height:0 才不会被内容撑开） */
-.sidebar-scroll {
-    min-height: 0;
-    flex: 1;
-}
-
 .sidebar-list {
     display: flex;
     flex-direction: column;

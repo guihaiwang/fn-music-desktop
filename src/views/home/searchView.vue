@@ -599,12 +599,6 @@ function artistStats(a: Artist): string {
     color: color-mix(in srgb, var(--ds-accent-red) 70%, transparent);
 }
 
-.toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
 /* ==================== 专辑/歌单/歌手 Tab：网格卡片 ==================== */
 
 /* 结果滚动区：由封装的 Scrollbar 承担滚动（歌曲 tab 由表格内部滚动） */
@@ -830,15 +824,8 @@ function artistStats(a: Artist): string {
     color: rgba(255, 255, 255, 0.5);
 }
 
+/* 通用空态块见 main.css，这里只保留网格列占位 */
 .block-empty {
-    display: flex;
-    min-height: 180px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
     grid-column: 1 / -1;
 }
 
@@ -869,10 +856,5 @@ function artistStats(a: Artist): string {
     width: 140px;
     height: 140px;
     border-radius: 999px;
-}
-
-.fill-table {
-    flex: 1;
-    min-height: 0;
 }
 </style>

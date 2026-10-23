@@ -190,18 +190,6 @@ export interface PlaylistTrackCount {
 
 /* ==================== 歌词 ==================== */
 
-/** 歌词来源（服务端数字枚举，响应转换见原版 di()） */
-export const LyricSource = {
-  /** 1 */
-  Embedded: 1,
-  /** 2 */
-  ExternalLrc: 2,
-  /** 4 */
-  Manual: 4,
-  /** 其他 */
-  Unknown: 0,
-} as const
-
 export interface Lyric {
   guid?: string
   /** LRC 或纯文本歌词全文 */
@@ -454,38 +442,6 @@ export interface SearchSuggestResponse {
   album: { total: number; items: Album[] }
   artist: { total: number; items: Artist[] }
   playlist: { total: number; items: Playlist[] }
-}
-
-/* ==================== 初始化 ==================== */
-
-/** GET /initialization/state */
-export interface InitializationState {
-  initialized: boolean
-  [key: string]: unknown
-}
-
-/** POST /initialization/prepare 响应 */
-export interface InitializationPrepareResponse {
-  sessionId: string
-  operator: {
-    name: string
-    isAdmin: boolean;
-    [key: string]: unknown
-  }
-}
-
-/** POST /initialization/confirm 请求体 */
-export interface InitializationConfirmRequest {
-  sessionId: string
-  user: {
-    name: string
-    /** sha256 hex */
-    password: string
-  }
-  server: {
-    name: string
-    lang: string
-  }
 }
 
 /* ==================== 认证（登录/会话） ==================== */

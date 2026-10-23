@@ -122,18 +122,6 @@ onBeforeUnmount(() => {
 }
 
 /* 图标组合：灰盒 + 红徽章 */
-.confirm-dialog__icon {
-  position: relative;
-  width: 88px;
-  height: 76px;
-  margin-bottom: 20px;
-}
-
-.confirm-dialog__icon>svg {
-  position: absolute;
-  inset: 0;
-}
-
 .confirm-dialog__badge {
   width: 50px;
   height: 50px;

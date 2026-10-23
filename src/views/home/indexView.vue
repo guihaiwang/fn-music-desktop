@@ -444,17 +444,6 @@ function onPlaylistOpen(item: HomeMediaItem) {
     color: #fff;
 }
 
-.block-empty {
-    display: flex;
-    min-height: 180px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
-}
-
 /* ==================== 骨架屏（api 加载中，shimmer 动画类在全局 main.css） ==================== */
 
 .sk {
@@ -484,14 +473,6 @@ function onPlaylistOpen(item: HomeMediaItem) {
     width: 40px;
     height: 40px;
     border-radius: 6px;
-}
-
-.sk-lines {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 10px;
 }
 
 .sk-line {

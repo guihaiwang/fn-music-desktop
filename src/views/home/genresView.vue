@@ -481,32 +481,11 @@ function playTrack(track: Track) {
     border-right: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.sidebar-head {
-    display: flex;
-    height: 44px;
-    flex: none;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 12px 0 20px;
-}
-
-.sidebar-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.55);
-}
-
 .sidebar-list {
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding: 4px 12px 20px;
-}
-
-/* 左栏滚动区：占满标题栏以下高度 */
-.sidebar-scroll {
-    min-height: 0;
-    flex: 1;
 }
 
 /* 虚拟滚动内容层：高度 = 总行高（行高 = 卡片实测高 + 间距）；
@@ -708,18 +687,6 @@ function playTrack(track: Track) {
     color: #fff;
 }
 
-.detail-sub {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-}
-
-.detail-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-}
-
 .detail-vinyl {
     position: absolute;
     top: 100%;
@@ -802,10 +769,5 @@ function playTrack(track: Track) {
     display: block;
     width: 100%;
     height: 100%;
-}
-
-.fill-table {
-    flex: 1;
-    min-height: 0;
 }
 </style>

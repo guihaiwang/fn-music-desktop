@@ -286,23 +286,4 @@ function playTrack(track: Track) {
     gap: 16px;
     margin-top: 8px;
 }
-
-.toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-
-
-
-
-
-
-
-/* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
-.fill-table {
-    flex: 1;
-    min-height: 0;
-}
 </style>

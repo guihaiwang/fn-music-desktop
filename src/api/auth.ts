@@ -2,9 +2,6 @@
  * 飞牛音乐认证相关 API（对应原版 web 客户端的 auth 接口组）。
  *
  *   GET  /sys/config
- *   GET  /initialization/state
- *   POST /initialization/prepare    {code, deviceId}
- *   POST /initialization/confirm    {sessionId, user:{name,password}, server:{name,lang}}
  *   POST /user/auth-login           {code, deviceId}      — SSO code 换 token
  *   POST /user/password-login       {username, password(sha256 hex), deviceId}
  *   GET  /user/me
@@ -12,17 +9,8 @@
  */
 import { apiRequest } from "./http"
 import { API_ROUTES as R } from "./endpoints"
-import { initializationApi } from "./music"
 import { useAuthStore } from "../stores/auth"
-import type {
-  FnUser,
-  InitializationPrepareResponse,
-  InitializationState,
-  LoginResult,
-  SysConfig,
-} from "./models"
-
-export { initializationApi }
+import type { FnUser, LoginResult, SysConfig } from "./models"
 
 /** 获取系统配置（含 nasOAuth.clientId / serverName）；登录前接口，不携带旧 token */
 export function getSysConfig(): Promise<SysConfig> {
@@ -77,29 +65,7 @@ export function logout(): Promise<unknown> {
   return apiRequest("POST", R.user.logout)
 }
 
-/* ==================== 初始化（首次使用向导） ==================== */
-
-/** 应用是否已初始化 */
-export function getInitializationState(): Promise<InitializationState> {
-  return initializationApi.state()
-}
-
-/** 用 NAS SSO 授权码创建初始化会话（返回 sessionId + 管理员信息） */
-export function prepareInitialization(req: {
-  code: string
-  deviceId: string
-}): Promise<InitializationPrepareResponse> {
-  return initializationApi.prepare(req)
-}
-
-/** 确认初始化（设置管理员账号/服务器名），返回登录态 */
-export function confirmInitialization(req: {
-  sessionId: string
-  user: { name: string; password: string }
-  server: { name: string; lang: string }
-}): Promise<LoginResult> {
-  return initializationApi.confirm(req)
-}
+/* ==================== SSO 登录 ==================== */
 
 /**
  * 构造 fnOS SSO 登录 URL（对应 web 端 getNasOauthUrl）：

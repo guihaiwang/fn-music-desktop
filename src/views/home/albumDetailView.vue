@@ -363,13 +363,6 @@ function playTrack(track: Track) {
     color: rgba(255, 255, 255, 0.6);
 }
 
-.detail-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-}
-
 /* 按钮 */
 
 
@@ -406,11 +399,5 @@ function playTrack(track: Track) {
     display: block;
     width: 100%;
     height: 100%;
-}
-
-/* 表格填充剩余高度（内部滚动 + 虚拟滚动） */
-.fill-table {
-    flex: 1;
-    min-height: 0;
 }
 </style>

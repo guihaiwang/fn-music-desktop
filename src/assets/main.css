@@ -333,3 +333,114 @@ input[type="password"]::-ms-reveal {
   width: 13px;
   height: 13px;
 }
+
+/* ==================== 跨组件通用布局 ====================
+ * 以下类的声明在多个组件中完全一致，统一收敛到这里；
+ * 组件内只保留与通用值不同的覆写（scoped 选择器优先级更高，能正常覆盖）。
+ */
+
+/* 详情页表格：填充剩余高度（内部滚动 + 虚拟滚动） */
+.fill-table {
+  flex: 1;
+  min-height: 0;
+}
+
+/* 列表页工具栏右侧操作组 */
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* 详情页头部：操作行 / 副标题 */
+.detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.detail-sub {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+/* 列表空态块（各页仅保留尺寸/网格位置差异） */
+.block-empty {
+  display: flex;
+  min-height: 180px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+/* 骨架屏文本行容器 */
+.sk-lines {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 表格/列表行尾「更多」菜单：全表单例的 0 尺寸锚点 */
+.row-menu-singleton {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* 左侧栏（歌手 / 风格页共用） */
+.sidebar-head {
+  display: flex;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 20px;
+}
+
+.sidebar-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.sidebar-scroll {
+  min-height: 0;
+  flex: 1;
+}
+
+/* 音量控件（播放栏 / 歌词页共用） */
+.volume-icon {
+  font-size: 20px;
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  transition: color 0.15s;
+}
+
+.volume-icon:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.volume-bar {
+  width: 100px;
+  height: 4px;
+  appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ds-accent-red) 0 var(--value, 0%), rgba(255, 255, 255, 0.16) var(--value, 0%) 100%);
+  outline: none;
+  cursor: pointer;
+}
+
+.volume-bar::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  appearance: none;
+  border-radius: 999px;
+  background: #fff;
+}

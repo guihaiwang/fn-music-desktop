@@ -16,9 +16,6 @@ import type {
   Artist,
   AudioSpec,
   AuthedSubDir,
-  InitializationConfirmRequest,
-  InitializationPrepareResponse,
-  InitializationState,
   CoverUploadResponse,
   EntityRef,
   EventReportRequest,
@@ -39,12 +36,10 @@ import type {
   ServerSettings,
   SharedLibrary,
   SortParam,
-  Task,
   Track,
   TrackMetadata,
   TrackMetadataUpdateRequest,
   TranscodeOutput,
-  TranscodeQuality,
   TranscodeResponse,
   UserCreateRequest,
   UserEditRequest,
@@ -233,25 +228,6 @@ export const genreApi = {
   /** GET /track/genre-detail/list —— 流派下曲目分页 */
   tracks(req: { genreGUID: string; page: number; size: number; sort?: SortParam }): Promise<PagedResponse<Track>> {
     return trackApi.genreDetailList(req)
-  },
-}
-
-/* ==================== 初始化 /initialization ==================== */
-
-export const initializationApi = {
-  /** GET /initialization/state —— 应用是否已初始化（登录前接口，不携带旧 token） */
-  state(): Promise<InitializationState> {
-    return apiRequest("GET", R.initialization.state, undefined, { skipAuth: true })
-  },
-
-  /** POST /initialization/prepare —— NAS SSO 授权码创建初始化会话（首次使用） */
-  prepare(req: { code: string; deviceId: string }): Promise<InitializationPrepareResponse> {
-    return apiRequest("POST", R.initialization.prepare, req, { skipAuth: true })
-  },
-
-  /** POST /initialization/confirm —— 确认初始化（设置管理员账号/服务器名），返回登录态 */
-  confirm(req: InitializationConfirmRequest): Promise<{ userToken: string; user: MusicUser }> {
-    return apiRequest("POST", R.initialization.confirm, req, { skipAuth: true })
   },
 }
 
@@ -457,31 +433,6 @@ export const sharedLibraryApi = {
   /** POST /shared-library/scan-all —— 扫描全部库 */
   scanAll(): Promise<null> {
     return apiRequest("POST", R.sharedLibrary.scanAll)
-  },
-}
-
-/* ==================== 任务 /task ==================== */
-
-export const taskApi = {
-  /** GET /task/list —— 任务列表（兼容裸数组或 { list } 包裹） */
-  async list(): Promise<Task[]> {
-    const resp = await apiRequest<Task[] | { list?: Task[] }>("GET", R.task.list)
-    return normalizeList(resp)
-  },
-
-  /** POST /task/cancel —— 取消任务 */
-  cancel(req: { taskId: string }): Promise<null> {
-    return apiRequest("POST", R.task.cancel, req)
-  },
-
-  /** POST /task/delete —— 删除任务记录 */
-  delete(req: { taskId: string }): Promise<null> {
-    return apiRequest("POST", R.task.delete, req)
-  },
-
-  /** POST /task/retry —— 重试失败任务 */
-  retry(req: { taskId: string }): Promise<null> {
-    return apiRequest("POST", R.task.retry, req)
   },
 }
 
@@ -789,22 +740,6 @@ export function invalidatePlaylistCache(): void {
 export function setPlaylistList(list: Playlist[]): void {
   playlistList.value = list
   playlistListLoaded = true
-}
-
-/** GET /track/stream?guid= —— 音频流 */
-export function buildTrackStreamUrl(guid: string, apiBase = "/music/api/v1"): string {
-  return `${apiBase}${R.track.stream}?guid=${encodeURIComponent(guid)}`
-}
-
-/** GET /track/hls/:guid/preset.m3u8 —— HLS 播放列表 */
-export function buildTrackHlsUrl(guid: string, apiBase = "/music/api/v1"): string {
-  return `${apiBase}${R.track.hlsPreset.replace(":guid", encodeURIComponent(guid))}`
-}
-
-/** 转码质量 → 输出参数（原版 eh()：128/256/320，缺省 320） */
-export function transcodeOutput(quality: TranscodeQuality, channel: number): TranscodeOutput {
-  const bitrate = quality === "128" ? 128 : quality === "256" ? 256 : 320
-  return { codec: "flac", bitrate, channel, start: 0 }
 }
 
 /* ==================== 便捷类型再导出 ==================== */

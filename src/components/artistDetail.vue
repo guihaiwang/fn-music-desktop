@@ -521,18 +521,6 @@ watch(
     color: #fff;
 }
 
-.detail-sub {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-}
-
-.detail-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-}
-
 /* Tab：歌曲 / 专辑 */
 .detail-tabs {
     display: flex;
@@ -655,20 +643,9 @@ watch(
     height: 12px;
 }
 
+/* 通用空态块见 main.css，这里只保留本页尺寸差异 */
 .block-empty {
-    display: flex;
     width: 100%;
     min-height: 160px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
-}
-
-.fill-table {
-    flex: 1;
-    min-height: 0;
 }
 </style>

@@ -50,17 +50,6 @@ export interface PlayerProgressEvent {
   buffered: number
 }
 
-export interface PlayerStatus {
-  state: PlayerState
-  guid: string
-  title: string
-  artist: string
-  album: string
-  position: number
-  duration: number
-  volume: number
-}
-
 export function playerLoad(
   serverUrl: string,
   token: string,
@@ -89,10 +78,6 @@ export function playerPause(): Promise<void> {
   return invoke("player_pause")
 }
 
-export function playerToggle(): Promise<void> {
-  return invoke("player_toggle")
-}
-
 export function playerStop(): Promise<void> {
   return invoke("player_stop")
 }
@@ -105,10 +90,6 @@ export function playerSeek(position: number): Promise<void> {
 /** volume 0~1 */
 export function playerSetVolume(volume: number): Promise<void> {
   return invoke("player_set_volume", { volume })
-}
-
-export function playerStatus(): Promise<PlayerStatus> {
-  return invoke("player_status")
 }
 
 export function onPlayerState(
