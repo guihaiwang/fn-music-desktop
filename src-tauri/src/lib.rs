@@ -154,7 +154,7 @@ pub fn run() {
             let _tray = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("飞牛音乐")
-                .title("飞牛音乐")
+                // .title("飞牛音乐")
                 .icon(tray_icon)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {

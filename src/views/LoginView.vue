@@ -538,7 +538,7 @@ onUnmounted(() => {
                           stroke-width="1.5" />
                       </svg>
                     </span>
-                    <span class="auth-remember-text">使用https安全登录</span>
+                    <span class="auth-remember-text">使用HTTPS安全登录</span>
                   </label>
                   <span class="auth-forgot-link" @click="showForgot = true">忘记密码？</span>
                 </div>

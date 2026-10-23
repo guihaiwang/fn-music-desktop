@@ -32,6 +32,8 @@ interface FnConResponse {
   code: number
   msg?: string
   data?: {
+    ipv4?: string[] | null
+    ipv6?: string[] | null
     publicIpv4?: string[] | null
     publicIpv6?: string[] | null
     fn?: string[] | null
@@ -137,6 +139,7 @@ export async function resolveFnIdCandidates(fnId: string, useHttps: boolean): Pr
   let json: FnConResponse
   try {
     json = (await resp.json()) as FnConResponse
+    console.log(json.data)
   } catch {
     throw new Error("FN ID 解析失败：响应不是合法 JSON")
   }
@@ -145,6 +148,8 @@ export async function resolveFnIdCandidates(fnId: string, useHttps: boolean): Pr
   }
 
   // 接口数组字段可能为 null（如 ddns），统一兜底为空数组
+  const ipv4 = json.data.ipv4 ?? []
+  const ipv6 = json.data.ipv6 ?? []
   const publicIpv6 = json.data.publicIpv6 ?? []
   const publicIpv4 = json.data.publicIpv4 ?? []
   const fn = json.data.fn ?? []
@@ -154,6 +159,15 @@ export async function resolveFnIdCandidates(fnId: string, useHttps: boolean): Pr
   const portSuffix = directPort ? `:${directPort}` : ""
   const candidates: string[] = []
 
+  // 0. 局域网ip
+  for (const v4 of ipv4) {
+    const host = v4.trim()
+    if (host) candidates.push(`${scheme}://${host}${portSuffix}`)
+  }
+  for (const ip of ipv6) {
+    const host = ip.trim()
+    if (host) candidates.push(`${scheme}://[${host}]${portSuffix}`)
+  }
   // 1. 公网 IPv6（可能自带方括号，统一剥离后重新包裹）
   for (const raw of publicIpv6) {
     const host = raw.trim().replace(/^\[|\]$/g, "")
@@ -170,7 +184,7 @@ export async function resolveFnIdCandidates(fnId: string, useHttps: boolean): Pr
     if (!host) continue
     candidates.push(`https://${host}:${entryPort ?? 443}`)
   }
-
+  console.log(candidates)
   // 去重，保持优先级顺序
   return Array.from(new Set(candidates))
 }
