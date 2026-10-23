@@ -56,6 +56,8 @@ symphonia = { version = "0.6.1", default-features = false, features = [
 ] }
 mdns-sd = "0.21"
 tauri-plugin-process = "2.4.0"
+# 禁用 WebView 默认浏览器快捷键与右键菜单（F5/Ctrl+R/F12/右键菜单等）
+tauri-plugin-prevent-default = "6"
 
 [target."cfg(target_os = \"windows\")".dependencies]
 tauri-plugin-snap-layout = "1"
@@ -76,7 +78,9 @@ souvlaki = "0.8"
 
 # 系统媒体会话（Linux MPRIS）：zbus 后端为纯 Rust，避免额外的 libdbus 系统依赖
 [target.'cfg(target_os = "linux")'.dependencies]
-souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] }
+souvlaki = { version = "0.8", default-features = false, features = [
+    "use_zbus",
+] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

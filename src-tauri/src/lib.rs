@@ -28,7 +28,15 @@ pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // 禁用 WebView 默认快捷键与右键菜单：
+        // release 全部禁用（F5/Ctrl+R/F12/右键菜单等），debug 保留刷新与开发者工具便于调试
+        .plugin(
+            tauri_plugin_prevent_default::init(), // tauri_plugin_prevent_default::Builder::new()
+                                                  //     .with_flags(tauri_plugin_prevent_default::Flags::debug())
+                                                  //     .build(),
+        );
     #[cfg(target_os = "windows")]
     let builder = builder.plugin(
         tauri_plugin_snap_layout::init()
