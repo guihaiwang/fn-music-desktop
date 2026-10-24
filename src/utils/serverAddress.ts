@@ -139,7 +139,6 @@ export async function resolveFnIdCandidates(fnId: string, useHttps: boolean): Pr
   let json: FnConResponse
   try {
     json = (await resp.json()) as FnConResponse
-    console.log(json.data)
   } catch {
     throw new Error("FN ID 解析失败：响应不是合法 JSON")
   }
@@ -184,7 +183,6 @@ export async function resolveFnIdCandidates(fnId: string, useHttps: boolean): Pr
     if (!host) continue
     candidates.push(`https://${host}:${entryPort ?? 443}`)
   }
-  console.log(candidates)
   // 去重，保持优先级顺序
   return Array.from(new Set(candidates))
 }

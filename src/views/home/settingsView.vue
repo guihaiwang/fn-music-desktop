@@ -33,7 +33,7 @@
                                     <div class="row__desc">展示在登录页与服务器列表中</div>
                                 </div>
                                 <input v-model="serverForm.name" class="input" type="text" maxlength="32"
-                                    placeholder="请输入服务器名称" />
+                                    placeholder="请输入服务器名称" @blur="onServerNameBlur" />
                             </div>
                             <div class="row">
                                 <div class="row__info">
@@ -55,10 +55,11 @@
                                         <div class="row__desc">添加音乐库到共享库列表</div>
                                     </div>
                                     <div>
-                                        <button type="button" class="ds-pill" @click="openLibraryDialog(null)">
-                                            <span v-html="PlusIcon"></span>添加文件夹</button>
+                                        <!-- 添加文件夹（暂缓）：选择音乐文件夹/授权目录模块无官方支持，逻辑复杂无法完成 -->
+                                        <!-- <button type="button" class="ds-pill" @click="openLibraryDialog(null)">
+                                            <span v-html="PlusIcon"></span>添加文件夹</button> -->
                                         <button type="button" class="ds-pill" :disabled="libBusy"
-                                            style="margin-left: 10px;" @click="scanAllLibraries">
+                                            @click="scanAllLibraries">
                                             <span v-html="DashboardIcon"></span>扫描音乐库</button>
                                     </div>
                                 </div>
@@ -67,7 +68,7 @@
                                     <div class="skeleton-shimmer skeleton-row"></div>
                                 </div>
                                 <div v-else-if="denied.library" class="empty">当前账号没有权限管理共享库。</div>
-                                <div v-else-if="!libraries.length" class="empty">还没有音乐库，点击「添加音乐库」创建。</div>
+                                <div v-else-if="!libraries.length" class="empty">还没有音乐库。</div>
                                 <div v-else class="list">
                                     <div v-for="lib in libraries" :key="lib.path" class="lib-item">
                                         <div class="cover">
@@ -79,7 +80,7 @@
                                                 <span class="name">{{ lib.name }}</span>
                                                 <span class="tag">最后更新 {{ formatTime(lib.contentLastChangedAt) }}</span>
                                             </div>
-                                            <div class="path">{{ lib.path }}</div>
+                                            <div class="path">{{ lib.displayPath || lib.path }}</div>
                                         </div>
                                         <div class="lib-control">
                                             <button type="button" class="ds-pill ds-pill--icon" title="编辑音乐库"
@@ -101,40 +102,33 @@
                         </template>
                     </section>
 
-                    <!-- ==================== 2. 个人设置（GET/POST /settings/user） ==================== -->
+                    <!-- ==================== 2. 个人设置（公共卡片：所有用户可访问，不设权限） ==================== -->
                     <section v-if="active === 'user'" class="section">
                         <h2 class="section__title">个人设置</h2>
                         <p class="section__desc">主题色与密码。</p>
 
-                        <div v-if="loading.user" class="loading">
-                            <div class="skeleton-shimmer skeleton-row"></div>
-                            <div class="skeleton-shimmer skeleton-row"></div>
+                        <div class="row">
+                            <div class="row__info">
+                                <div class="row__title">密码</div>
+                            </div>
+                            <div class="swatches">
+                                <button type="button" class="ds-pill" title="修改密码"
+                                    @click="onChangePasswordClick">修改密码</button>
+                            </div>
                         </div>
-                        <div v-else-if="denied.user" class="empty">当前账号没有权限查看用户设置。</div>
-                        <template v-else>
-                            <div class="row">
-                                <div class="row__info">
-                                    <div class="row__title">密码</div>
-                                </div>
-                                <div class="swatches">
-                                    <button type="button" class="ds-pill" title="修改密码"
-                                        @click="onChangePasswordClick">修改密码</button>
-                                </div>
+                        <div class="row">
+                            <div class="row__info">
+                                <div class="row__title">主题色</div>
+                                <div class="row__desc">全站强调色，点击立即生效并自动记住</div>
                             </div>
-                            <div class="row">
-                                <div class="row__info">
-                                    <div class="row__title">主题色</div>
-                                    <div class="row__desc">全站强调色，点击立即生效并自动记住</div>
-                                </div>
-                                <div class="swatches">
-                                    <button v-for="p in ACCENT_PRESETS" :key="p.color" type="button" class="swatch"
-                                        :class="{ 'is-active': p.color === accentColor }"
-                                        :style="`background-color: ${p.color}; --swatch: ${p.color}`" :title="p.label"
-                                        :aria-label="`主题色：${p.label}`" :aria-pressed="p.color === accentColor"
-                                        @click="onAccentSelect(p.color)"></button>
-                                </div>
+                            <div class="swatches">
+                                <button v-for="p in ACCENT_PRESETS" :key="p.color" type="button" class="swatch"
+                                    :class="{ 'is-active': p.color === accentColor }"
+                                    :style="`background-color: ${p.color}; --swatch: ${p.color}`" :title="p.label"
+                                    :aria-label="`主题色：${p.label}`" :aria-pressed="p.color === accentColor"
+                                    @click="onAccentSelect(p.color)"></button>
                             </div>
-                        </template>
+                        </div>
                     </section>
 
                     <!-- ==================== 4. 用户管理（管理员） ==================== -->
@@ -169,27 +163,26 @@
                                     <span class="utable__ops-head">操作</span>
                                 </div>
                                 <div v-for="u in users" :key="u.guid" class="utable__row">
-                                    <div class="utable__name">
+                                    <div class="utable__name" :title="u.name">
                                         <span>{{ u.name }}</span>
                                         <span v-if="u.role == 'admin'" class="isAdmin">管理员</span>
                                     </div>
-                                    <!-- <span class="utable__name">{{ u.name }}</span> -->
-                                    <!-- <span>{{ roleLabel(u.role) }}</span> -->
-                                    <span>{{ u.trimNasUsername || '-' }}</span>
+                                    <span :title="u.trimNasUsername || '-'">{{ u.trimNasUsername || '-' }}</span>
                                     <span>
                                         <span class="tag" :class="{ 'tag--danger': u.isBanned }">
                                             {{ u.isBanned ? '已禁用' : '正常' }}
                                         </span>
                                     </span>
                                     <span>{{ accessLabel(u.sharedLibraryAccess.mode) }}</span>
-                                    <span class="utable__time">
+                                    <span class="utable__time"
+                                        :title="u.lastAccessedAt ? formatTime(u.lastAccessedAt) : '-'">
                                         {{ u.lastAccessedAt ? formatTime(u.lastAccessedAt) : '-' }}
                                     </span>
                                     <span class="utable__ops">
                                         <button type="button" class="ds-pill ds-pill--icon" @click="openUserDialog(u)">
                                             <span class="pill-icon" v-html="EditIcon"></span>
                                         </button>
-                                        <button v-if="u.isBanned" type="button" class="ds-pill ds-pill--icon"
+                                        <button v-if="!u.isBanned" type="button" class="ds-pill ds-pill--icon"
                                             :disabled="userBusy" @click="unbanUser(u)" title="解禁">
                                             <span v-html="UnlockIcon"></span>
                                         </button>
@@ -206,7 +199,7 @@
                     <!-- ==================== 5. 播放与缓存（Tauri 命令） ==================== -->
                     <section v-if="active === 'cache'" class="section">
                         <h2 class="section__title">播放与缓存</h2>
-                        <p class="section__desc">播放缓存让重复播放秒开、省带宽；超出上限后按最久未使用淘汰。</p>
+                        <p class="section__desc">播放缓存让重复播放秒开、省带宽；超出上限后按最久未使用淘汰。选择「不缓存」停用播放缓存。</p>
 
                         <div v-if="cacheLoading" class="loading">
                             <div class="skeleton-shimmer skeleton-row"></div>
@@ -308,11 +301,18 @@
 
                         <!-- 音乐库表单 -->
                         <template v-if="dialog.kind === 'library'">
-                            <label class="field">
+                            <div class="field">
                                 <span class="field__label">目录路径</span>
-                                <input v-model="libForm.path" class="input" type="text" spellcheck="false"
-                                    placeholder="NAS 授权目录下的绝对路径，如 /vol1/music" />
-                            </label>
+                                <!-- 编辑模式禁止修改路径：仅展示；仅新建时可点击选择 -->
+                                <button type="button" class="input path-input" :class="{ 'is-static': !!libForm.guid }"
+                                    :title="libForm.guid ? '音乐库创建后不可修改路径' : '点击选择文件夹'"
+                                    @click="openFolderPicker">
+                                    <span class="path-input__icon" v-html="FolderLineIcon"></span>
+                                    <span class="path-input__text" :class="{ 'is-placeholder': !libForm.path }">
+                                        {{ libPathDisplay || '请选择音乐文件夹' }}
+                                    </span>
+                                </button>
+                            </div>
                             <label class="field">
                                 <span class="field__label">元数据刮削偏好</span>
                                 <DropdownMenu class="field__select" stretch :items="metadataItems"
@@ -362,7 +362,7 @@
                                     <label v-for="lib in accessCandidates" :key="lib.guid" class="check">
                                         <input type="checkbox" :checked="userForm.accessGuids.includes(lib.guid)"
                                             @change="toggleUserAccessGuid(lib.guid)" />
-                                        <span class="check__text">{{ lib.name || lib.path }}</span>
+                                        <span class="check__text">{{ lib.path.split('/').pop() }}</span>
                                     </label>
                                     <div v-if="!accessCandidates.length" class="hint">暂无可选音乐库</div>
                                 </div>
@@ -387,6 +387,10 @@
 
         <!-- 修改密码弹窗（用户设置「修改密码」按钮） -->
         <ChangePasswordDialog :open="showPasswordDialog" @close="showPasswordDialog = false" />
+
+        <!-- 选择音乐文件夹弹窗（音乐库表单「目录路径」点击后打开） -->
+        <FolderPickerDialog :open="showFolderPicker" :initial-path="libForm.path"
+            :disabled-paths="pickerDisabledPaths" @select="onFolderPicked" @close="showFolderPicker = false" />
     </div>
 </template>
 
@@ -415,11 +419,13 @@ import { ResCode } from '../../api/resCode'
 import type {
     MetadataPreference,
     MusicUser,
+    NasAuthedDir,
     ServerSettings,
     SharedLibrary,
     SharedLibraryAccess,
     SharedLibraryAccessRequest,
 } from '../../api/models'
+import { buildUserMap, formatSemanticPath } from '../../utils/pathFormat'
 import { useAuthStore } from '../../stores/auth'
 import { useUpdaterStore } from '../../stores/updater'
 import { useTaskPollStore } from '../../stores/taskPoll'
@@ -429,6 +435,7 @@ import Scrollbar from '../../components/Scrollbar.vue'
 import DropdownMenu, { type DropdownItem } from '../../components/DropdownMenu.vue'
 import ConfirmDialog from '../../components/confirmDialog.vue'
 import ChangePasswordDialog from '../../components/changePasswordDialog.vue'
+import FolderPickerDialog from '../../components/folderPickerDialog.vue'
 
 /* ==================== 图标（全部取自 src/assets/iconfont，?raw 内联 + v-html） ==================== */
 import DashboardIcon from '../../assets/iconfont/dashboard.svg?raw'
@@ -446,6 +453,9 @@ import OutsideIcon from '../../assets/iconfont/outside.svg?raw'
 /* 菜单勾选/占位标记（与库页排序菜单同款：未选中项用透明度 0 的占位对齐） */
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`
+
+/* 路径字段左侧文件夹图标（对齐原版截图的描边样式） */
+const FolderLineIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>`
 
 /* 解锁/解禁图标：实心圆角锁体 + 开口锁梁，沿用 iconfont 的 currentColor 风格 */
 const UnlockIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M6.5 10.5h11a3 3 0 0 1 3 3V19a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-5.5a3 3 0 0 1 3-3Zm5.5 2.9a1.8 1.8 0 0 0-1.05 3.26v1.94a1.05 1.05 0 0 0 2.1 0v-1.94A1.8 1.8 0 0 0 12 13.4Z"/><path d="M7.5 10.5v-3a4.5 4.5 0 0 1 9 0v1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`
@@ -474,11 +484,11 @@ const groups = computed<{ key: GroupKey; title: string; icon: string }[]>(() => 
 })
 
 /* ==================== 加载/保存/无权限状态 ==================== */
-const loading = reactive({ server: false, user: false })
-// const saving = reactive({ server: false, user: false })
-const denied = reactive({ server: false, user: false, library: false, users: false })
+const loading = reactive({ server: false })
+// const saving = reactive({ server: false })
+const denied = reactive({ server: false, library: false, users: false })
 /** 各分组是否已成功加载过（切回时不重复请求） */
-const loaded = reactive({ server: false, user: false, library: false, users: false, cache: false })
+const loaded = reactive({ server: false, library: false, users: false, cache: false })
 
 /** 权限类错误判定（仅管理员 / 无权限 / HTTP 403） */
 function isPermissionError(e: unknown): boolean {
@@ -518,6 +528,10 @@ function accessLabel(mode: SharedLibraryAccess['mode']): string {
 /* ==================== 1. 服务器设置 ==================== */
 const serverForm = reactive<ServerSettings>({ name: '', lang: '' })
 
+/** 最近一次成功保存/加载的服务器名称（失焦时对比，避免未修改也提交） */
+const serverNameSaved = ref('')
+const serverNameSaving = ref(false)
+
 /** 语言候选：服务端目前仅提供简体中文，故下拉只保留这一项（控件仍可点开） */
 const LANG_OPTIONS: { key: string; label: string }[] = [{ key: 'zh-CN', label: '简体中文' }]
 
@@ -542,6 +556,7 @@ async function loadServer(): Promise<void> {
         const s = await settingsApi.serverDetail()
         serverForm.name = s.name ?? ''
         serverForm.lang = s.lang ?? ''
+        serverNameSaved.value = s.name ?? ''
         loaded.server = true
     } catch (e) {
         denied.server = isPermissionError(e)
@@ -551,15 +566,40 @@ async function loadServer(): Promise<void> {
     }
 }
 
+/**
+ * 服务器名称失焦提交（POST /settings/server，连同当前语言一起提交）：
+ * - 未修改或清空为空时不提交（清空时回填上次保存值）
+ * - 成功后同步 auth store（侧边栏 / 关于页展示的服务器名）
+ */
+async function onServerNameBlur(): Promise<void> {
+    const name = serverForm.name.trim()
+    if (serverNameSaving.value) return
+    if (!name) {
+        serverForm.name = serverNameSaved.value
+        return
+    }
+    if (name === serverNameSaved.value.trim()) return
+    serverNameSaving.value = true
+    try {
+        await settingsApi.serverUpdate({ name, lang: serverForm.lang })
+        serverForm.name = name
+        serverNameSaved.value = name
+        auth.setServerName(name)
+        message.success('服务器名称已保存')
+    } catch (e) {
+        message.error(e instanceof Error ? e.message : '保存服务器名称失败')
+    } finally {
+        serverNameSaving.value = false
+    }
+}
+
 /** 选择语言（仅改本地表单，保存时提交） */
 function onLangSelect(item: DropdownItem): void {
     serverForm.lang = item.key
 }
 
-/* ==================== 2. 用户设置 ==================== */
-const accessMode = ref<SharedLibraryAccess['mode']>('all')
-const accessGuids = ref<string[]>([])
-/** partial 模式下可选库的候选列表（来自响应或 /shared-library/list 兜底） */
+/* ==================== 2. 个人设置（公共卡片） ==================== */
+/** partial 模式下可选库的候选列表（用户弹窗用；来自响应或 /shared-library/list 兜底） */
 const accessCandidates = ref<SharedLibrary[]>([])
 
 /**
@@ -607,34 +647,15 @@ async function ensureAccessCandidates(): Promise<void> {
     }
 }
 
-/** 加载用户设置（GET /settings/user） */
-async function loadUserSettings(): Promise<void> {
-    if (loaded.user || loading.user) return
-    loading.user = true
-    denied.user = false
-    try {
-        const s = await settingsApi.userDetail()
-        const access = s.defaultSharedLibraryAccess
-        accessMode.value = access.mode ?? 'all'
-        const libs = access.sharedLibraries ?? []
-        if (libs.length) accessCandidates.value = libs
-        accessGuids.value = libs.length ? libs.map((l) => l.guid) : [...(access.guids ?? [])]
-        if (accessMode.value === 'partial') void ensureAccessCandidates()
-        loaded.user = true
-    } catch (e) {
-        denied.user = isPermissionError(e)
-        if (!denied.user) message.error(e instanceof Error ? e.message : '加载用户设置失败')
-    } finally {
-        loading.user = false
-    }
-}
-
 /* ==================== 3. 共享库与目录（管理员） ==================== */
-const libraries = ref<SharedLibrary[]>([])
+/** 列表项：path 保留服务端真实路径（编辑回填/提交用），displayPath 为语义路径展示（utils/pathFormat） */
+const libraries = ref<(SharedLibrary & { displayPath: string })[]>([])
+/** fnOS 授权目录（格式化 uid→用户名 userMap 的数据源，弹窗展示也复用） */
+const authedDirs = ref<NasAuthedDir[]>([])
 const libLoading = ref(false)
 const libBusy = ref(false)
 
-/** 加载音乐库列表（GET /shared-library/list） */
+/** 加载音乐库列表（GET /shared-library/list + /app-center/authed-dir/list） */
 async function loadLibraries(force = false): Promise<void> {
     if (libLoading.value) return
     if (loaded.library && !force) return
@@ -642,22 +663,13 @@ async function loadLibraries(force = false): Promise<void> {
     denied.library = false
     try {
         const result = await sharedLibraryApi.list()
-        const res = await appCenterApi.authedDirList()
-        libraries.value = result.map(l => {
-            return {
-                ...l,
-                name: l.path.split('/').pop() || l.name,
-                path: l.path.split('/').map((s, i) => {
-                    if (i == 1) {
-                        return s.replace('vol', '储存空间')
-                    }
-                    if (i == 2) {
-                        return res.find(o => o.path == l.path)?.uname || s
-                    }
-                    return s
-                }).join('/'),
-            }
-        })
+        authedDirs.value = await appCenterApi.authedDirList().catch(() => [] as NasAuthedDir[])
+        const userMap = buildUserMap(authedDirs.value)
+        libraries.value = result.map((l) => ({
+            ...l,
+            name: l.path.split('/').pop() || l.name,
+            displayPath: formatSemanticPath(l.path, userMap),
+        }))
         loaded.library = true
     } catch (e) {
         denied.library = isPermissionError(e)
@@ -782,6 +794,32 @@ function openLibraryDialog(lib: SharedLibrary | null): void {
     dialog.kind = 'library'
 }
 
+/* ==================== 选择音乐文件夹弹窗（原版 filePicker） ==================== */
+const showFolderPicker = ref(false)
+
+/** 路径字段的语义展示（只读，点击打开选择弹窗）：/vol1/1000/coder → 存储空间 1/foolin 的文件/coder */
+const libPathDisplay = computed(() => {
+    if (!libForm.path) return ''
+    const userMap = buildUserMap(authedDirs.value)
+    return formatSemanticPath(libForm.path, userMap)
+})
+
+/** 已被其它音乐库占用的路径（选择弹窗内置灰不可选；排除当前编辑的库自身） */
+const pickerDisabledPaths = computed(() =>
+    libraries.value.filter((l) => l.guid !== libForm.guid).map((l) => l.path),
+)
+
+function openFolderPicker(): void {
+    // 仅新建时可选路径；编辑模式禁止修改文件夹路径
+    if (dialog.kind !== 'library' || libForm.guid) return
+    showFolderPicker.value = true
+}
+
+/** 弹窗选中目录 → 注入路径表单（提交时仍用真实路径） */
+function onFolderPicked(path: string): void {
+    libForm.path = path
+}
+
 /** 提交当前弹窗（按 kind 分派到音乐库 / 用户） */
 async function submitDialog(): Promise<void> {
     if (dialog.saving) return
@@ -831,7 +869,6 @@ async function loadUsers(force = false): Promise<void> {
     denied.users = false
     try {
         users.value = await userApi.list()
-        console.log(users.value)
         loaded.users = true
     } catch (e) {
         denied.users = isPermissionError(e)
@@ -941,17 +978,24 @@ const cacheSaving = ref(false)
 /** 当前上限（字节，取 cache_stats；不在档位内时如实显示，不吸附） */
 const cacheLimitBytes = ref<number>(0)
 
-/** 当前上限文案（按字节格式化，非整档时呈现真实值如 2.50 GiB） */
-const cacheLimitLabel = computed(() => formatBytes(cacheLimitBytes.value))
+/** 当前上限文案（0=不缓存；按字节格式化，非整档时呈现真实值如 2.50 GiB） */
+const cacheLimitLabel = computed(() =>
+    cacheLimitBytes.value === 0 ? '不缓存' : formatBytes(cacheLimitBytes.value),
+)
 
-/** 上限下拉项：仅 1–5 GB 五档；当前值恰好等于某档时才打勾 */
-const cacheLimitItems = computed<DropdownItem[]>(() =>
-    CACHE_LIMIT_OPTIONS.map((g) => ({
+/** 上限下拉项：不缓存 + 1–5 GB 五档；当前值恰好等于某档时才打勾 */
+const cacheLimitItems = computed<DropdownItem[]>(() => [
+    {
+        key: '0',
+        label: '不缓存',
+        icon: cacheLimitBytes.value === 0 ? CheckIcon : CheckIconGhost,
+    },
+    ...CACHE_LIMIT_OPTIONS.map((g) => ({
         key: String(g),
         label: `${g} GB`,
         icon: cacheLimitBytes.value === g * GIB ? CheckIcon : CheckIconGhost,
     })),
-)
+])
 
 /** 加载缓存统计（Tauri cache_stats） */
 async function loadCache(force = false): Promise<void> {
@@ -970,15 +1014,15 @@ async function loadCache(force = false): Promise<void> {
     }
 }
 
-/** 选择缓存上限档位：按档位换算为字节写入（Tauri cache_set_limit，参数名仍为 limitBytes） */
+/** 选择缓存上限档位：按档位换算为字节写入（0=不缓存；Tauri cache_set_limit，参数名仍为 limitBytes） */
 async function onCacheLimitSelect(item: DropdownItem): Promise<void> {
     if (cacheSaving.value) return
-    const bytes = Number(item.key) * GIB
-    if (!Number.isFinite(bytes) || bytes <= 0) return
+    const value = Number(item.key)
+    if (!Number.isFinite(value) || value < 0) return
     cacheSaving.value = true
     try {
-        await invoke('cache_set_limit', { limitBytes: bytes })
-        message.success(`缓存上限已设为 ${item.key} GB`)
+        await invoke('cache_set_limit', { limitBytes: value === 0 ? 0 : value * GIB })
+        message.success(value === 0 ? '已关闭播放缓存' : `缓存上限已设为 ${item.key} GB`)
         await loadCache(true)
     } catch (e) {
         message.error(e instanceof Error ? e.message : '保存缓存上限失败')
@@ -1123,9 +1167,7 @@ function ensureLoaded(key: GroupKey): void {
             void loadServer()
             void loadLibraries()
             break
-        case 'user':
-            void loadUserSettings()
-            break
+        // 个人设置为公共卡片（主题色存 localStorage、密码走独立弹窗），无需按需加载
         case 'library':
             void loadLibraries()
             break
@@ -1452,6 +1494,46 @@ onMounted(() => {
     border-color: rgba(255, 255, 255, 0.16);
 }
 
+/* 目录路径（只读展示 + 点击选择文件夹，对齐原版截图） */
+.path-input {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.path-input:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+/* 编辑模式：路径只读不可点（创建后禁止修改路径） */
+.path-input.is-static {
+    cursor: default;
+}
+
+.path-input.is-static:hover {
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.path-input__icon {
+    display: inline-flex;
+    flex: none;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.path-input__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.path-input__text.is-placeholder {
+    color: rgba(255, 255, 255, 0.35);
+}
+
 .select {
     height: 38px;
     min-width: 160px;
@@ -1647,15 +1729,17 @@ onMounted(() => {
 .utable {
     display: flex;
     flex-direction: column;
+    min-width: 633px;
 }
 
 .utable__head,
 .utable__row {
     display: grid;
-    grid-template-columns: minmax(130px, 2fr) minmax(80px, 1fr) 40px 70px minmax(110px, 1fr) 148px;
+    width: 100%;
+    grid-template-columns: minmax(130px, 2fr) minmax(80px, 1fr) 40px 70px minmax(115px, 1fr) 122px;
     align-items: center;
     gap: 12px;
-    padding: 0 12px;
+    padding: 0 8px;
 }
 
 .utable__head {
@@ -1713,7 +1797,7 @@ onMounted(() => {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 8px;
+    gap: 6px;
 }
 
 /* ==================== 空/加载态 ==================== */

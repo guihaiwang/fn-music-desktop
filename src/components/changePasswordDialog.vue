@@ -218,14 +218,13 @@ onBeforeUnmount(() => {
     position: absolute;
     top: 16px;
     right: 16px;
-    /* width: 36px;
-    height: 36px; */
-    padding: 10px;
+    z-index: 10;
+    padding: 6px;
     border: 1px solid var(--ds-accent-red);
     border-radius: 50%;
     background: transparent;
     color: var(--ds-accent-red);
-    font-size: 18px;
+    font-size: 16px;
     transition: background-color 0.18s, transform 0.16s;
 }
 

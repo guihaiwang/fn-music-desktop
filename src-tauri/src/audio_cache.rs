@@ -77,6 +77,10 @@ pub fn dir_of(app: &AppHandle) -> Option<PathBuf> {
 
 /// 命中查询：文件存在则刷新其 mtime（LRU 的"最近使用"）并返回路径
 pub fn lookup(dir: &Path, key: &str) -> Option<PathBuf> {
+    // 不缓存模式（limit=0）：既不读也不写
+    if limit_of(dir) == 0 {
+        return None;
+    }
     let path = dir.join(format!("{key}.{ENTRY_EXT}"));
     if !path.is_file() {
         return None;
@@ -88,7 +92,7 @@ pub fn lookup(dir: &Path, key: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-/// 读取上限配置（缺失或损坏时回落到默认值）
+/// 读取上限配置（缺失或损坏时回落到默认值；0 表示「不缓存」，为合法值）
 pub fn limit_of(dir: &Path) -> u64 {
     let Ok(raw) = fs::read_to_string(dir.join(CONFIG_NAME)) else {
         return DEFAULT_LIMIT_BYTES;
@@ -98,7 +102,7 @@ pub fn limit_of(dir: &Path) -> u64 {
     };
     json.get("limitBytes")
         .and_then(|v| v.as_u64())
-        .filter(|v| *v >= 64 * 1024 * 1024)
+        .filter(|v| *v == 0 || *v >= 64 * 1024 * 1024)
         .unwrap_or(DEFAULT_LIMIT_BYTES)
 }
 
@@ -202,6 +206,10 @@ pub struct CacheWriter {
 impl CacheWriter {
     /// 创建写入器（临时文件）;失败返回 None（缓存不可用不影响播放）
     pub fn begin(dir: &Path, key: &str) -> Option<CacheWriter> {
+        // 不缓存模式（limit=0）：不写入
+        if limit_of(dir) == 0 {
+            return None;
+        }
         let final_path = dir.join(format!("{key}.{ENTRY_EXT}"));
         if final_path.is_file() {
             return None; // 已有缓存，无需重写
