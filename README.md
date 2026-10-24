@@ -104,8 +104,8 @@ pnpm exec vue-tsc --noEmit   # 前端类型检查
 
 - Windows
 - macOS 12+
-
 两端均已适配无边框标题栏、系统托盘、媒体键与播放期间阻止睡眠等能力。
+- Linux (未测试)
 
 ## 说明
 
