@@ -426,6 +426,7 @@ import type {
     SharedLibraryAccessRequest,
 } from '../../api/models'
 import { buildUserMap, formatSemanticPath } from '../../utils/pathFormat'
+import { useDataRefresh } from '../../utils/dataRefresh'
 import { useAuthStore } from '../../stores/auth'
 import { useUpdaterStore } from '../../stores/updater'
 import { useTaskPollStore } from '../../stores/taskPoll'
@@ -654,6 +655,9 @@ const libraries = ref<(SharedLibrary & { displayPath: string })[]>([])
 const authedDirs = ref<NasAuthedDir[]>([])
 const libLoading = ref(false)
 const libBusy = ref(false)
+
+/* 服务端任务（扫描等）出现/结束时原地重新拉取音乐库列表（不重建组件、无闪烁） */
+useDataRefresh(() => void loadLibraries(true))
 
 /** 加载音乐库列表（GET /shared-library/list + /app-center/authed-dir/list） */
 async function loadLibraries(force = false): Promise<void> {

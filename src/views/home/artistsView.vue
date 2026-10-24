@@ -78,6 +78,7 @@ import ArtistDetail from '../../components/artistDetail.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Artist } from '../../api/models'
 import { SCROLL_THRESHOLD, usePagedList } from '../../utils/paging'
+import { useDataRefresh } from '../../utils/dataRefresh'
 
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
 import ArtistsIcon from '../../assets/iconfont/artists.svg?raw'
@@ -115,6 +116,9 @@ async function loadArtists() {
 }
 
 void loadArtists()
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(() => void loadArtists())
 
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`
 const CheckIconGhost = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="opacity: 0"><path d="M4 12.5l5 5L20 6.5"/></svg>`

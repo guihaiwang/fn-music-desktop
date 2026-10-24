@@ -14,6 +14,7 @@ import { ref, watch } from "vue"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { useAuthStore } from "./auth"
+import { emitDataRefresh } from "../utils/dataRefresh"
 import { message } from "../components/message/message"
 
 /** /task/list 中扫描任务用到的字段 */
@@ -50,6 +51,9 @@ export const useTaskPollStore = defineStore("taskPoll", () => {
 
   /** 最近一次 /task/list 原始响应（结构未确认，暂只存不渲染） */
   const taskList = ref<unknown>(null)
+
+  /** 当前是否有进行中的任务（list 中存在未完成任务） */
+  const hasActiveTasks = ref(false)
 
   /** 当前手动扫描的监听状态（非响应式，只用于事件回调内部） */
   let scanWatch: ScanWatch | null = null
@@ -148,6 +152,14 @@ export const useTaskPollStore = defineStore("taskPoll", () => {
   void listen<unknown>("task-list-update", (e) => {
     taskList.value = e.payload
     handleScanTasks(e.payload)
+    // 任务出现 / 全部结束时刷新当前页数据：扫描任务会改动音乐库数据（曲目数、更新时间等）。
+    // 进行中不反复触发（轮询 10s 一次），只在空↔非空跳变的两个时机各触发一次；
+    // 已挂载视图原地重新请求 API 并渲染（无组件重建、无闪烁）
+    const active = scanTasksOf(e.payload).some((task) => !task.done)
+    if (active !== hasActiveTasks.value) {
+      hasActiveTasks.value = active
+      emitDataRefresh()
+    }
   }).catch((e) => console.info("[task-poll] listen unavailable:", e))
 
   /** 按登录态启停 Rust 端轮询：登录 / 恢复会话后启动，登出（含 401 自动登出）后停止 */
@@ -166,5 +178,5 @@ export const useTaskPollStore = defineStore("taskPoll", () => {
   /* 登录态变化即联动（immediate：应用启动时若已恢复会话，立即起轮询） */
   watch(() => auth.isLoggedIn, (loggedIn) => void syncPolling(loggedIn), { immediate: true })
 
-  return { taskList, beginScanWatch }
+  return { taskList, hasActiveTasks, beginScanWatch }
 })

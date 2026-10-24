@@ -106,6 +106,7 @@ import { handleTrackMenuAction } from '../../utils/trackMenu'
 import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
+import { useDataRefresh } from '../../utils/dataRefresh'
 import type { Track } from '../../api/models'
 
 import Play from '../../assets/iconfont/play.svg?raw'
@@ -149,6 +150,9 @@ const {
 const totals = computed(() => ({ track: favoriteTotal.value }))
 
 void loadFavorites()
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(() => void loadFavorites())
 
 /* ==================== 头部「更多」菜单 + 排序菜单 + 歌单子菜单数据 ==================== */
 

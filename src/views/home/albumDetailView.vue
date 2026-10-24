@@ -88,6 +88,7 @@ import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMen
 import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
+import { useDataRefresh } from '../../utils/dataRefresh'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import Multiple from '../../assets/iconfont/multiple.svg?raw'
@@ -151,6 +152,9 @@ async function loadDetail() {
 }
 
 watch(() => props.albumId, loadDetail, { immediate: true })
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(() => void loadDetail())
 
 /* ==================== 元信息 ==================== */
 

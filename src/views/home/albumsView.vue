@@ -59,6 +59,7 @@ import AlbumCard from '../../components/albumCard.vue'
 import type { DropdownItem } from '../../components/DropdownMenu.vue'
 import type { Album } from '../../api/models'
 import { SCROLL_THRESHOLD, usePagedList } from '../../utils/paging'
+import { useDataRefresh } from '../../utils/dataRefresh'
 import { playFirstPageAlbum } from '../../utils/playAll'
 import { usePlayerStore } from '../../stores/player'
 
@@ -98,6 +99,9 @@ const {
 })
 
 void loadAlbums()
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(() => void loadAlbums())
 
 const sortMenuItems = computed<DropdownItem[]>(() => [
     {

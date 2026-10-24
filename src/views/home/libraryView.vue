@@ -84,6 +84,7 @@ import { handleTrackMenuAction, toggleTrackFavorite } from '../../utils/trackMen
 import { useBatchTrackActions } from '../../utils/useBatchTrackActions'
 import { usePlayerStore } from '../../stores/player'
 import { usePagedList } from '../../utils/paging'
+import { useDataRefresh } from '../../utils/dataRefresh'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import Sort from '../../assets/iconfont/sort.svg?raw'
@@ -121,6 +122,9 @@ const {
 })
 
 void loadLibrary()
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(() => void loadLibrary())
 
 /** 排序菜单勾选标记（未选中项 opacity:0 占位对齐） */
 const CheckIcon = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>`

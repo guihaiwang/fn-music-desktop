@@ -132,6 +132,7 @@ import { usePlayerStore } from '../../stores/player'
 
 const player = usePlayerStore()
 import { SCROLL_THRESHOLD, usePagedList } from '../../utils/paging'
+import { useDataRefresh } from '../../utils/dataRefresh'
 
 import Play from '../../assets/iconfont/play.svg?raw'
 import SortIcon from '../../assets/iconfont/sort.svg?raw'
@@ -309,6 +310,12 @@ async function loadGenres() {
 }
 
 void loadGenres()
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(() => {
+    void loadGenres()
+    if (activeGuid.value) void loadTracks()
+})
 
 /* ==================== 右栏：选中风格详情 ==================== */
 

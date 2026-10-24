@@ -105,6 +105,7 @@ import type { HomeMediaItem } from "../../components/homeMediaScroller.vue"
 import { albumApi, playHistoryApi, playlistApi, setPlaylistList, trackApi } from "../../api/music"
 import type { Album, Playlist, Track } from "../../api/models"
 import { usePlayerStore } from "../../stores/player"
+import { useDataRefresh } from "../../utils/dataRefresh"
 import {
     playFirstPageAlbum,
     playFirstPageFavorites,
@@ -301,6 +302,9 @@ function reloadHomeData(): void {
     void loadAlbums()
     void loadPlaylists()
 }
+
+/* 服务端任务出现/结束时原地重新请求本页数据（不重建组件、无闪烁） */
+useDataRefresh(reloadHomeData)
 
 /** 安排一次防抖后的刷新；当前不在首页路由时直接忽略 */
 function scheduleHomeReload(): void {
