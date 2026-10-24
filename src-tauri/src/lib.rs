@@ -30,7 +30,9 @@ pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWeb
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // 禁用 WebView 默认快捷键与右键菜单：
+        // 禁用 WebView 默认快捷键与右键菜单（v6 拦截清单：F5/Ctrl+R/F12/Ctrl+P/Ctrl+J/
+        // Ctrl+U/Ctrl+O/F3/Ctrl+F/F7/Shift+Tab/右键）——不含复制/粘贴，输入框内
+        // Ctrl+C/V/A/X/Z 不受本插件影响（文本选择由前端 user-select 样式控制）
         // release 全部禁用（F5/Ctrl+R/F12/右键菜单等），debug 保留刷新与开发者工具便于调试
         .plugin(
             tauri_plugin_prevent_default::init(), // tauri_plugin_prevent_default::Builder::new()
@@ -113,7 +115,22 @@ pub fn run() {
                     true,
                     &[&updater, &setting, &about, &quit],
                 )?;
-                let menus = tauri::menu::MenuBuilder::new(app).items(&[&menu]).build()?;
+                // 「编辑」子菜单（撤销/剪切/复制/粘贴/全选角色项）必须保留：
+                // macOS 的 Cmd+C/V/X/A/Z 文本快捷键完全依赖菜单系统的编辑角色派发
+                // （performKeyEquivalent → 菜单 → copy:/paste: 等选择器），
+                // set_menu 顶掉默认菜单后若不补回，输入框复制/粘贴快捷键会全部失效
+                let edit = tauri::menu::SubmenuBuilder::new(app, "编辑")
+                    .undo()
+                    .redo()
+                    .separator()
+                    .cut()
+                    .copy()
+                    .paste()
+                    .select_all()
+                    .build()?;
+                let menus = tauri::menu::MenuBuilder::new(app)
+                    .items(&[&menu, &edit])
+                    .build()?;
                 app.set_menu(menus)?;
 
                 app.on_menu_event(move |app, event| match event.id().0.as_str() {

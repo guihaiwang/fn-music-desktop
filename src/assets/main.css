@@ -37,6 +37,14 @@
   -webkit-user-select: none;
 }
 
+/* 输入类元素放开文本选择：复制/粘贴/全选快捷键（Ctrl/Cmd + C/V/A/X/Z）依赖可选中，
+   全局 user-select:none 会连输入框内文本一起禁选，导致复制无从谈起 */
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* 主题变量统一挂 :root（避免 body 同选择器覆盖运行时在 html 上修改的变量，
    设置页切换主题时只需改 document.documentElement 上的变量） */
 :root {
