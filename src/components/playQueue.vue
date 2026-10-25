@@ -81,7 +81,7 @@ import Scrollbar from './Scrollbar.vue'
 import DropdownMenu from './DropdownMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
 import type { Track } from '../api/models'
-import { toggleTrackFavorite, addTrackToPlaylist, buildPlaylistChildren } from '../utils/trackMenu'
+import { toggleTrackFavorite, addTrackToPlaylist, buildPlaylistChildren, openTrackInfo } from '../utils/trackMenu'
 import { openPlaylistDialog } from '../utils/playlistDialog'
 import { PauseIcon } from '../utils/playerUi'
 
@@ -91,6 +91,7 @@ import DeleteIcon from '../assets/iconfont/delete.svg?raw'
 import FavoriteIcon from '../assets/iconfont/favorite.svg?raw'
 import UnfavoriteIcon from '../assets/iconfont/unfavorite.svg?raw'
 import PageIcon from '../assets/iconfont/page.svg?raw'
+import InfoIcon from '../assets/iconfont/info.svg?raw'
 import DefaultSongIcon from '../assets/iconfont/defaultSong.svg?raw'
 
 const props = defineProps<{ open: boolean }>()
@@ -273,7 +274,8 @@ const rowMenuItems = computed<DropdownItem[]>(() => {
             // 「添加到歌单」子菜单：歌单列表读全局单一数据源（新建/删除后自动更新）
             children: buildPlaylistChildren(playlistList.value),
         },
-        { key: 'remove', label: '从播放列表移除', icon: DeleteIcon, divider: true },
+        { key: 'info', label: '歌曲信息', icon: InfoIcon, divider: true },
+        { key: 'remove', label: '从播放列表移除', icon: DeleteIcon },
     ]
 })
 
@@ -307,6 +309,11 @@ async function onRowMenuSelect(item: DropdownItem): Promise<void> {
     if (item.key === 'createPlaylist') {
         // 与侧边栏「+」共用同一套新建歌单弹窗入口（新建后歌单数据源自动刷新）
         openPlaylistDialog()
+        return
+    }
+    if (item.key === 'info') {
+        // 打开全局「歌曲信息」弹窗（HomeView 常驻单例）
+        openTrackInfo(t)
         return
     }
     if (item.key === 'remove') {

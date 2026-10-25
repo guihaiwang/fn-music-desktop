@@ -25,7 +25,7 @@ import DropdownMenu from './DropdownMenu.vue'
 import type { DropdownItem } from './DropdownMenu.vue'
 import { fetchCoverUrl, getCachedPlaylists, playlistList, COVER_SIZE } from '../api/music'
 import type { EntityRef, Track } from '../api/models'
-import { buildTrackMenuItems } from '../utils/trackMenu'
+import { buildTrackMenuItems, openTrackInfo } from '../utils/trackMenu'
 import { usePlayerStore } from '../stores/player'
 import { PauseIcon } from '../utils/playerUi'
 import { SCROLL_THRESHOLD } from '../utils/paging'
@@ -300,7 +300,15 @@ async function openRowMenu(e: MouseEvent, track: Track) {
 }
 
 function onRowMenuSelect(item: DropdownItem) {
-    if (rowMenuTrack.value) emit('menu-select', item, rowMenuTrack.value)
+    const track = rowMenuTrack.value
+    if (!track) return
+    // 「歌曲信息」由组件直接打开全局弹窗：不依赖各页面菜单处理器是否接线，
+    // 保证任何使用本表格的页面（搜索/歌手详情/音乐库…）都能打开
+    if (item.key === 'info') {
+        openTrackInfo(track)
+        return
+    }
+    emit('menu-select', item, track)
 }
 
 /* ==================== 收藏按钮 ==================== */

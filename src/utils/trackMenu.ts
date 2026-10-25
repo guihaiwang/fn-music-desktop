@@ -7,13 +7,13 @@
  *
  * 多处复用（首页曲目列表、搜索页、收藏页、歌手/专辑/歌单详情页的「更多」按钮与右键菜单）。
  */
-import { reactive } from "vue"
 import type { DropdownItem } from "../components/DropdownMenu.vue"
 import type { Playlist, Track } from "../api/models"
 import { favoriteTrackApi, playlistApi, invalidatePlaylistCache } from "../api/music"
 import { ApiError } from "../api/http"
 import { message } from "../components/message/message"
 import { usePlayerStore } from "../stores/player"
+import { useTrackInfoStore } from "../stores/trackInfo"
 import { openPlaylistDialog } from "./playlistDialog"
 
 import Play from "../assets/iconfont/play.svg?raw"
@@ -28,19 +28,11 @@ import User from "../assets/iconfont/user.svg?raw"
 import Info from "../assets/iconfont/info.svg?raw"
 
 /**
- * 「歌曲信息」弹窗的全局单例状态：菜单里的 info 动作统一打开它，
- * 由 HomeView 常驻挂载的唯一 TrackInfoDialog 消费
- * （避免每个页面各自挂一份弹窗、各自实现一遍 info 分支）。
+ * 打开「歌曲信息」弹窗（菜单 info 动作 / 任何需要展示歌曲信息处调用）。
+ * 状态存于 Pinia store（见 stores/trackInfo），弹窗单例挂在 App.vue 根层。
  */
-export const trackInfoDialog = reactive<{ open: boolean; track: Track | null }>({
-  open: false,
-  track: null,
-})
-
-/** 打开「歌曲信息」弹窗（菜单 info 动作 / 任何需要展示歌曲信息处调用） */
 export function openTrackInfo(track: Track): void {
-  trackInfoDialog.track = track
-  trackInfoDialog.open = true
+  useTrackInfoStore().show(track)
 }
 
 /** 「添加到歌单」子菜单项：新建歌单 + 歌单列表（icon 用 page.svg 歌单图标） */

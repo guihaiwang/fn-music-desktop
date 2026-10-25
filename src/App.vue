@@ -7,6 +7,8 @@ import { useRouter } from 'vue-router'
 import { useTaskPollStore } from './stores/taskPoll'
 import { useUpdaterStore } from './stores/updater'
 import UpdateDialog from './components/updateDialog.vue'
+import TrackInfoDialog from './components/trackInfoDialog.vue'
+import { useTrackInfoStore } from './stores/trackInfo'
 
 // 实例化任务列表轮询 store：注册 task-list-update 事件监听 + 按登录态联动启停 Rust 端轮询
 useTaskPollStore()
@@ -14,6 +16,8 @@ useTaskPollStore()
 const updater = useUpdaterStore()
 
 const router = useRouter()
+/** 「歌曲信息」弹窗全局状态（Pinia store：跨模块副本共享同一实例） */
+const trackInfo = useTrackInfoStore()
 const currentPlatform = ref('')
 const isMaximized = ref(false)
 const appWindow = ref()
@@ -108,6 +112,10 @@ onBeforeUnmount(() => {
     </div>
   </div>
   <router-view />
+  <!-- 「歌曲信息」弹窗：全局单例（曲目菜单 info 动作统一打开），挂在应用根层，
+       任何路由页面（首页各子页 / 搜索 / 详情）都能打开，不依赖具体页面是否挂载 -->
+  <TrackInfoDialog v-model:open="trackInfo.open" :guid="trackInfo.track?.guid ?? ''"
+    :track="trackInfo.track" />
   <UpdateDialog />
 </template>
 

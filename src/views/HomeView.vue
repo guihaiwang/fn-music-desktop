@@ -4,8 +4,6 @@ import { useRoute } from "vue-router"
 import Aside from "../components/aside.vue"
 import Play from "../components/play.vue"
 import Top from "../components/top.vue"
-import TrackInfoDialog from "../components/trackInfoDialog.vue"
-import { trackInfoDialog } from "../utils/trackMenu"
 
 const route = useRoute()
 /** 顶栏刷新按钮：递增 key 强制重建 main-content（仅内容区重载，非整页刷新） */
@@ -41,10 +39,6 @@ const containerClass = computed(() => {
         <Play />
       </div>
     </div>
-
-    <!-- 「歌曲信息」弹窗：全局单例（曲目菜单 info 动作统一打开），常驻首页布局 -->
-    <TrackInfoDialog v-model:open="trackInfoDialog.open" :guid="trackInfoDialog.track?.guid ?? ''"
-      :track="trackInfoDialog.track" />
   </div>
 </template>
 

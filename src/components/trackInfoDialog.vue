@@ -162,15 +162,6 @@ async function load() {
   }
 }
 
-watch(
-  () => [open.value, props.guid] as const,
-  ([isOpen]) => {
-    if (isOpen) void load()
-    else reset()
-  },
-  { immediate: true },
-)
-
 /* ==================== 选中/新建操作 ==================== */
 
 function toggleArtist(guid: string): void {
@@ -266,15 +257,20 @@ const coverId = computed(() => {
   return metaTrack.value?.coverId || props.track?.coverId || props.track?.album?.coverId || undefined
 })
 
-watch(coverId, (id) => {
+/** 按当前 coverId 拉取封面 URL（无 id 时置空）。
+ *  注意必须由「打开弹窗」主动调用一次：第二次打开时 coverId 与上次相同、
+ *  watch 不会触发，而关闭时的 reset 已清空 coverUrl，否则封面会一直空白 */
+async function loadCover(): Promise<void> {
+  const id = coverId.value
   if (!id) {
     coverUrl.value = null
     return
   }
-  void fetchCoverUrl(id, COVER_SIZE.Medium).then((url) => {
-    if (url) coverUrl.value = url
-  })
-})
+  const url = await fetchCoverUrl(id, COVER_SIZE.Medium)
+  coverUrl.value = url || null
+}
+
+watch(coverId, () => void loadCover())
 
 /* ==================== 封面操作（hover 删除/修改，立即生效） ==================== */
 
@@ -370,6 +366,21 @@ function fmtSampleRate(hz?: number): string {
 function onKeydown(e: KeyboardEvent) {
   if (open.value && e.key === "Escape") open.value = false
 }
+
+/* 显隐/guid 联动：打开时加载元数据+选项，关闭时重置。
+   必须放在所有状态声明之后（immediate 回调同步执行 reset/load，引用需已初始化） */
+watch(
+  () => [open.value, props.guid] as const,
+  ([isOpen]) => {
+    if (isOpen) {
+      // 打开即拉一次封面：metadata 尚未返回时先用传入曲目的 coverId，
+      // 返回后 coverId 变化会再由 watch(coverId) 刷新（第二次打开也不会空白）
+      void loadCover()
+      void load()
+    } else reset()
+  },
+  { immediate: true },
+)
 
 onMounted(() => window.addEventListener("keydown", onKeydown))
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
