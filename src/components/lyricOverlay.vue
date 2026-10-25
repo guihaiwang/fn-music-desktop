@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(8, 9, 12, 0.55);
+    background: rgba(8, 9, 12, 0.88);
     backdrop-filter: blur(30px);
     -webkit-backdrop-filter: blur(30px);
     color: #fff;

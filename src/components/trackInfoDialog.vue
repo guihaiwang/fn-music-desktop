@@ -7,12 +7,18 @@
  * - 打开时自动请求 `GET /track/metadata?guid=`；可选 `track` 用于封面/标题即时展示
  * - 关闭时重置内部状态（并丢弃在途响应，避免旧数据回填）
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { trackApi, fetchCoverUrl, COVER_SIZE } from "../api/music"
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
+import { artistApi, genreApi, trackApi, fetchCoverUrl, COVER_SIZE } from "../api/music"
 import { ApiError } from "../api/http"
-import type { AudioSpec, EntityRef, Track, TrackMetadata } from "../api/models"
+import type { AudioSpec, Track, TrackMetadata } from "../api/models"
+import { useAuthStore } from "../stores/auth"
+import { emitDataRefresh } from "../utils/dataRefresh"
+import { message } from "./message/message"
+import MetadataSelect from "./metadataSelect.vue"
 import Close from "../assets/iconfont/close.svg?raw"
 import DefaultSongIcon from "../assets/iconfont/defaultSong.svg?raw"
+import DeleteIcon from "../assets/iconfont/delete.svg?raw"
+import EditIcon from "../assets/iconfont/edit.svg?raw"
 
 /** 显隐（v-model:open） */
 const open = defineModel<boolean>("open", { required: true })
@@ -23,6 +29,13 @@ const props = defineProps<{
   /** 可选：已加载的曲目对象（传入则封面/标题/歌手等无需等待接口返回） */
   track?: Track | null
 }>()
+
+/** 保存成功（页面据此刷新列表数据） */
+const emit = defineEmits<{ saved: [] }>()
+
+const auth = useAuthStore()
+/** 元数据编辑仅管理员可用（对齐原版 canEdit = isAdmin && !unavailable） */
+const canEdit = computed(() => auth.isAdmin)
 
 const loading = ref(false)
 const error = ref("")
@@ -39,9 +52,96 @@ function reset() {
   error.value = ""
   metadata.value = null
   coverUrl.value = null
+  coverOverride.value = null
+  coverBusy.value = false
+  artistOptions.value = []
+  genreOptions.value = []
+  selectedArtistIds.value = []
+  selectedGenreIds.value = []
+  form.title = ""
+  form.album = ""
+  form.year = ""
+  form.trackNo = ""
+  form.discNo = ""
+  saving.value = false
 }
 
-/** 拉取歌曲元数据（open 打开时触发；自管 loading/error 态） */
+/* ==================== 可编辑表单（右侧） ==================== */
+
+interface SelectOption {
+  guid: string
+  name: string
+  avatarUrl?: string | null
+}
+
+const form = reactive({ title: "", album: "", year: "", trackNo: "", discNo: "" })
+const selectedArtistIds = ref<string[]>([])
+const selectedGenreIds = ref<string[]>([])
+
+const artistOptions = ref<SelectOption[]>([])
+const genreOptions = ref<SelectOption[]>([])
+const artistOptionsLoading = ref(false)
+const genreOptionsLoading = ref(false)
+
+const artistSelectRef = ref<InstanceType<typeof MetadataSelect> | null>(null)
+const genreSelectRef = ref<InstanceType<typeof MetadataSelect> | null>(null)
+
+const saving = ref(false)
+
+/** 拉取歌手/风格选项（每次打开都刷新，保证新建后的列表最新） */
+async function loadOptions(): Promise<void> {
+  artistOptionsLoading.value = true
+  genreOptionsLoading.value = true
+  try {
+    // 歌手全量：GET /artist/list-all?lang=zh-CN；风格：GET /genre/list?page=1&size=200&sort=name,asc
+    const [artistResp, genreResp] = await Promise.all([
+      artistApi.listAll({ lang: "zh-CN" }),
+      genreApi.list({ page: 1, size: 200, sort: { field: "name", order: "asc" } }),
+    ])
+    artistOptions.value = artistResp.list.map((a) => ({ guid: a.guid, name: a.name, avatarUrl: null }))
+    genreOptions.value = genreResp.list.map((g) => ({ guid: g.guid, name: g.name }))
+    artistOptionsLoading.value = false
+    genreOptionsLoading.value = false
+    // 歌手头像按需加载（无封面回退占位图标）
+    for (const a of artistResp.list) {
+      if (!a.coverId) continue
+      void fetchCoverUrl(a.coverId, COVER_SIZE.Small).then((url) => {
+        if (!url) return
+        const opt = artistOptions.value.find((o) => o.guid === a.guid)
+        if (opt) opt.avatarUrl = url
+      })
+    }
+  } catch (e) {
+    artistOptionsLoading.value = false
+    genreOptionsLoading.value = false
+    throw e
+  }
+}
+
+/** 用元数据初始化表单（风格字符串条目按名称匹配选项换 guid） */
+function initForm(): void {
+  const t = metadata.value?.track
+  form.title = t?.title ?? props.track?.title ?? ""
+  const album = t?.album
+  form.album = typeof album === "string" ? album : (album?.name ?? props.track?.album?.name ?? "")
+  form.year = t?.year != null ? String(t.year) : props.track?.year != null ? String(props.track.year) : ""
+  form.trackNo = t?.trackNo != null ? String(t.trackNo) : ""
+  form.discNo = t?.discNo != null ? String(t.discNo) : ""
+  selectedArtistIds.value = (t?.artists ?? [])
+    .map((a) => a.guid)
+    .filter((guid): guid is string => !!guid && artistOptions.value.some((o) => o.guid === guid))
+  selectedGenreIds.value = (t?.genres ?? [])
+    .map((g) => {
+      if (typeof g === "string") {
+        const opt = genreOptions.value.find((o) => o.name.toLowerCase() === g.toLowerCase())
+        return opt?.guid ?? ""
+      }
+      return g.guid ?? ""
+    })
+    .filter((guid): guid is string => !!guid && genreOptions.value.some((o) => o.guid === guid))
+}
+
+/** 拉取歌曲元数据（open 打开时触发；自管 loading/error 态；选项并行加载） */
 async function load() {
   const guid = props.guid
   if (!guid) return
@@ -50,9 +150,10 @@ async function load() {
   error.value = ""
   metadata.value = null
   try {
-    const data = await trackApi.metadata({ guid })
+    const [data] = await Promise.all([trackApi.metadata({ guid }), loadOptions()])
     if (token !== reqToken) return
     metadata.value = data
+    initForm()
   } catch (e) {
     if (token !== reqToken) return
     error.value = e instanceof ApiError ? e.message : "加载歌曲信息失败"
@@ -70,6 +171,84 @@ watch(
   { immediate: true },
 )
 
+/* ==================== 选中/新建操作 ==================== */
+
+function toggleArtist(guid: string): void {
+  selectedArtistIds.value = selectedArtistIds.value.includes(guid)
+    ? selectedArtistIds.value.filter((g) => g !== guid)
+    : [...selectedArtistIds.value, guid]
+}
+
+function toggleGenre(guid: string): void {
+  selectedGenreIds.value = selectedGenreIds.value.includes(guid)
+    ? selectedGenreIds.value.filter((g) => g !== guid)
+    : [...selectedGenreIds.value, guid]
+}
+
+/** 新建歌手：成功后追加选项并选中（失败保持行内输入便于重试） */
+async function onCreateArtist(name: string): Promise<void> {
+  try {
+    const created = await artistApi.create({ name })
+    artistOptions.value = [...artistOptions.value, { guid: created.guid, name: created.name, avatarUrl: null }]
+    if (!selectedArtistIds.value.includes(created.guid)) {
+      selectedArtistIds.value = [...selectedArtistIds.value, created.guid]
+    }
+    artistSelectRef.value?.closeCreate()
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "新建歌手失败")
+  }
+}
+
+/** 新建风格：同上 */
+async function onCreateGenre(name: string): Promise<void> {
+  try {
+    const created = await genreApi.create({ name })
+    genreOptions.value = [...genreOptions.value, { guid: created.guid, name: created.name }]
+    if (!selectedGenreIds.value.includes(created.guid)) {
+      selectedGenreIds.value = [...selectedGenreIds.value, created.guid]
+    }
+    genreSelectRef.value?.closeCreate()
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "新建风格失败")
+  }
+}
+
+/* ==================== 保存 ==================== */
+
+function numOrNull(raw: string): number | null {
+  const s = raw.trim()
+  if (!s) return null
+  const n = Number(s)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** 保存元数据（空值传 null，对齐原版 O_ 请求体） */
+async function save(): Promise<void> {
+  if (saving.value || !canEdit.value) return
+  saving.value = true
+  try {
+    const year = form.year.trim()
+    await trackApi.updateMetadata({
+      guid: props.guid,
+      title: form.title.trim() || null,
+      album: form.album.trim() || null,
+      artistGUIDs: selectedArtistIds.value,
+      genreGUIDs: selectedGenreIds.value,
+      year: /^\d{1,4}$/.test(year) ? Number(year) : null,
+      trackNo: numOrNull(form.trackNo),
+      discNo: numOrNull(form.discNo),
+    })
+    message.success("歌曲信息已保存")
+    emit("saved")
+    emitDataRefresh()
+    open.value = false
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "保存歌曲信息失败")
+  } finally {
+    saving.value = false
+  }
+}
+
 /* ==================== 展示数据 ==================== */
 
 /** 元数据 track 段（简化引用） */
@@ -80,10 +259,12 @@ const audio = computed<(AudioSpec & { container?: string }) | undefined>(
   () => (metadata.value?.audioSpec ?? props.track?.audioSpec) as (AudioSpec & { container?: string }) | undefined,
 )
 
-/** 封面 coverId（元数据 > 传入曲目 > 曲目专辑） */
-const coverId = computed(
-  () => metaTrack.value?.coverId || props.track?.coverId || props.track?.album?.coverId || undefined,
-)
+/** 封面 coverId（元数据 > 传入曲目 > 曲目专辑；上传/删除后以本地覆盖为准） */
+const coverOverride = ref<{ id?: string | null } | null>(null)
+const coverId = computed(() => {
+  if (coverOverride.value) return coverOverride.value.id ?? undefined
+  return metaTrack.value?.coverId || props.track?.coverId || props.track?.album?.coverId || undefined
+})
 
 watch(coverId, (id) => {
   if (!id) {
@@ -95,47 +276,82 @@ watch(coverId, (id) => {
   })
 })
 
-/** 标题 */
-const title = computed(() => metaTrack.value?.title || props.track?.title || "未知歌曲")
+/* ==================== 封面操作（hover 删除/修改，立即生效） ==================== */
 
-/** 歌手名拼接 */
-const artistsText = computed(() => {
-  const list = (metaTrack.value?.artists as EntityRef[] | undefined) ?? props.track?.artists
-  const names = (list ?? []).map((a) => a.name).filter(Boolean)
-  return names.length ? names.join(" / ") : "未知歌手"
-})
+const coverBusy = ref(false)
+const coverFileInput = ref<HTMLInputElement | null>(null)
 
-/** 专辑名（元数据 album 可能是对象或字符串） */
-const albumName = computed(() => {
-  const album = metaTrack.value?.album
-  if (typeof album === "string") return album
-  if (album && typeof album === "object") return album.name ?? ""
-  return props.track?.album?.name ?? ""
-})
+const MAX_COVER_MB = 10
 
-/** 流派名拼接 */
-const genresText = computed(() => {
-  const list = (metaTrack.value?.genres as (EntityRef | string)[] | undefined) ?? []
-  const names = list.map((g) => (typeof g === "string" ? g : g.name)).filter(Boolean)
-  return names.join(" / ")
-})
-
-interface InfoRow {
-  label: string
-  value: string
+/** 修改封面：打开系统文件选择窗口（隐藏 input[type=file] 触发原生对话框） */
+function pickCover(): void {
+  if (coverBusy.value) return
+  coverFileInput.value?.click()
 }
 
-/** 时长（毫秒 → m:ss） */
-function fmtDuration(ms?: number): string {
-  if (ms == null || ms <= 0) return ""
-  const total = Math.round(ms / 1000)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`
+async function onCoverFileChange(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ""
+  if (!file) return
+  if (!file.type.startsWith("image/")) {
+    message.error("请选择图片文件")
+    return
+  }
+  if (file.size > MAX_COVER_MB * 1024 * 1024) {
+    message.error(`封面文件大小不能超过 ${MAX_COVER_MB}MB`)
+    return
+  }
+  if (coverBusy.value) return
+  coverBusy.value = true
+  try {
+    // 上传换 coverId（POST /static/cover/track），再绑定到曲目（POST /track/metadata）
+    const form = new FormData()
+    form.append("file", file)
+    const res = await trackApi.uploadCover(form)
+    const newCoverId = res.coverId
+    if (!newCoverId) throw new Error("上传成功但服务端未返回封面标识")
+    await trackApi.updateMetadata({ guid: props.guid, coverId: newCoverId })
+    // 本地覆盖立即生效（props.track 可能仍是旧数据）
+    coverOverride.value = { id: newCoverId }
+    if (metadata.value) metadata.value.track.coverId = newCoverId
+    message.success("封面已更新")
+    emitDataRefresh()
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "更新封面失败")
+  } finally {
+    coverBusy.value = false
+  }
+}
+
+/** 删除封面：coverId/coverGUID 置空提交（对齐原版 remove 语义） */
+async function removeCover(): Promise<void> {
+  if (coverBusy.value) return
+  coverBusy.value = true
+  try {
+    await trackApi.updateMetadata({ guid: props.guid, coverId: null, coverGUID: null })
+    coverOverride.value = { id: null }
+    if (metadata.value) {
+      metadata.value.track.coverId = undefined
+      metadata.value.track.coverGUID = undefined
+    }
+    message.success("封面已删除")
+    emitDataRefresh()
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "删除封面失败")
+  } finally {
+    coverBusy.value = false
+  }
 }
 
 /** 文件大小（字节 → MB） */
 function fmtSize(bytes?: number): string {
   if (bytes == null || bytes <= 0) return ""
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+function fmtDate(date?: number | undefined): string {
+  if (!date) return ""
+  return new Date(date * 1000).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })
 }
 
 /** 比特率（bps → kbps） */
@@ -149,38 +365,6 @@ function fmtSampleRate(hz?: number): string {
   if (hz == null || hz <= 0) return ""
   return `${(hz / 1000).toFixed(hz % 1000 === 0 ? 0 : 1)} kHz`
 }
-
-/** 声道数 → 文案 */
-function fmtChannel(channel?: number): string {
-  if (channel == null || channel <= 0) return ""
-  return channel === 1 ? "单声道" : channel === 2 ? "立体声" : `${channel} 声道`
-}
-
-/** 组成「歌曲信息」明细行（空值自动省略） */
-const rows = computed<InfoRow[]>(() => {
-  const out: InfoRow[] = []
-  const push = (label: string, value?: string | number | null) => {
-    if (value == null || value === "") return
-    out.push({ label, value: String(value) })
-  }
-  const t = metaTrack.value
-  const a = audio.value
-  push("专辑", albumName.value)
-  push("流派", genresText.value)
-  push("年份", t?.year ?? props.track?.year)
-  push("音轨号", t?.trackNo ?? props.track?.trackNo)
-  push("碟号", t?.discNo ?? props.track?.discNo)
-  push("时长", fmtDuration(props.track?.duration))
-  push("格式", a?.format ? a.format.toUpperCase() : a?.container?.toUpperCase())
-  push("编码", a?.codec)
-  push("比特率", fmtBitrate(a?.bitrate))
-  push("采样率", fmtSampleRate(a?.sampleRate))
-  push("位深", a?.bitDepth ? `${a.bitDepth} bit` : "")
-  push("声道", fmtChannel(a?.channel))
-  push("大小", fmtSize(a?.size))
-  push("文件路径", a?.path)
-  return out
-})
 
 /** Esc 关闭 */
 function onKeydown(e: KeyboardEvent) {
@@ -204,17 +388,39 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 
           <div class="track-info__body">
             <!-- 封面（带 defaultSong 占位） -->
-            <div class="track-info__cover">
-              <img v-if="coverUrl" :src="coverUrl" alt="" draggable="false" />
-              <span v-else class="track-info__cover-fallback" v-html="DefaultSongIcon"></span>
+            <div class="track-info__left">
+              <div class="track-info__cover">
+                <img v-if="coverUrl" :src="coverUrl" alt="" draggable="false" />
+                <span v-else class="track-info__cover-fallback" v-html="DefaultSongIcon"></span>
+
+                <!-- hover 操作：删除 / 修改（修改弹出系统文件选择窗口，均立即调接口） -->
+                <div v-if="canEdit" class="track-info__cover-actions">
+                  <button type="button" class="cover-btn" title="删除封面" :disabled="coverBusy" @click="removeCover">
+                    <span v-html="DeleteIcon"></span>
+                  </button>
+                  <button type="button" class="cover-btn" title="修改封面" :disabled="coverBusy" @click="pickCover">
+                    <span v-html="EditIcon"></span>
+                  </button>
+                </div>
+
+                <div v-if="coverBusy" class="track-info__cover-mask">
+                  <span class="spinner" />
+                </div>
+
+                <input ref="coverFileInput" class="track-info__cover-file" type="file"
+                  accept="image/jpeg,image/png,image/webp" @change="onCoverFileChange" />
+              </div>
+              <div class="track-info__info-container">
+                <section><span>码率: </span><span>{{ fmtBitrate(audio?.bitrate) }}</span></section>
+                <section><span>采样率: </span><span>{{ fmtSampleRate(audio?.sampleRate) }}</span></section>
+                <section><span>声道数: </span><span>{{ audio?.channel }}</span></section>
+                <section><span>文件大小: </span><span>{{ fmtSize(audio?.size) }}</span></section>
+                <section><span>添加日期: </span><span>{{ fmtDate(props.track?.createdAt) }}</span></section>
+                <section><span>文件位置: </span><span>{{ audio?.path }}</span></section>
+              </div>
             </div>
 
             <div class="track-info__main">
-              <div class="track-info__head">
-                <div class="track-info__name">{{ title }}</div>
-                <div class="track-info__artists">{{ artistsText }}</div>
-              </div>
-
               <div v-if="loading" class="track-info__state">
                 <span class="spinner" aria-hidden="true" />加载中...
               </div>
@@ -222,13 +428,82 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
                 <span>{{ error }}</span>
                 <button type="button" class="track-info__retry" @click="load">重试</button>
               </div>
-              <dl v-else class="track-info__rows">
-                <div v-for="r in rows" :key="r.label" class="track-info__row">
-                  <dt>{{ r.label }}</dt>
-                  <dd>{{ r.value }}</dd>
+              <template v-else>
+                <div class="mi-group">
+                  <div class="mi-row">
+                    <span class="mi-label">名称</span>
+                    <div class="mi-control">
+                      <input v-model="form.title" class="mi-input" maxlength="100" spellcheck="false"
+                        :disabled="!canEdit" placeholder="未知歌曲" />
+                    </div>
+                  </div>
+                  <div class="mi-row">
+                    <span class="mi-label">专辑</span>
+                    <div class="mi-control">
+                      <input v-model="form.album" class="mi-input" maxlength="100" spellcheck="false"
+                        :disabled="!canEdit" placeholder="未知专辑" />
+                    </div>
+                  </div>
                 </div>
-                <div v-if="!rows.length" class="track-info__empty">暂无更多信息</div>
-              </dl>
+
+                <div class="mi-group">
+                  <div class="mi-row">
+                    <span class="mi-label">歌手</span>
+                    <div class="mi-control">
+                      <MetadataSelect ref="artistSelectRef" :options="artistOptions" :selected="selectedArtistIds"
+                        :loading="artistOptionsLoading" :disabled="!canEdit" with-avatar search-placeholder="搜索歌手"
+                        create-label="新建歌手" create-placeholder="输入歌手名称" :max-create-length="30" :can-create="canEdit"
+                        @toggle="toggleArtist" @remove="toggleArtist" @create="onCreateArtist" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mi-group">
+                  <div class="mi-row">
+                    <span class="mi-label">年份</span>
+                    <div class="mi-control">
+                      <input v-model="form.year" class="mi-input" inputmode="numeric" maxlength="4" :disabled="!canEdit"
+                        placeholder="----" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mi-group">
+                  <div class="mi-row">
+                    <span class="mi-label">歌曲序号</span>
+                    <div class="mi-control">
+                      <input v-model="form.trackNo" class="mi-input" inputmode="numeric" maxlength="4"
+                        :disabled="!canEdit" />
+                    </div>
+                  </div>
+                  <div class="mi-row">
+                    <span class="mi-label">光盘序号</span>
+                    <div class="mi-control">
+                      <input v-model="form.discNo" class="mi-input" inputmode="numeric" maxlength="3"
+                        :disabled="!canEdit" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mi-group">
+                  <div class="mi-row">
+                    <span class="mi-label">风格</span>
+                    <div class="mi-control">
+                      <MetadataSelect ref="genreSelectRef" :options="genreOptions" :selected="selectedGenreIds"
+                        :loading="genreOptionsLoading" :disabled="!canEdit" search-placeholder="搜索风格"
+                        create-label="新建风格" create-placeholder="输入标签名称.." :max-create-length="30" :can-create="canEdit"
+                        @toggle="toggleGenre" @remove="toggleGenre" @create="onCreateGenre" />
+                    </div>
+                  </div>
+                </div>
+              </template>
+
+              <div class="track-info__footer">
+                <button type="button" class="fbtn fbtn--secondary" @click="open = false">取消</button>
+                <button type="button" class="fbtn fbtn--primary" :disabled="saving || !canEdit" @click="save">
+                  {{ saving ? "保存中..." : "保存" }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -284,7 +559,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 
 .track-info {
   position: relative;
-  width: 640px;
+  width: 700px;
   max-width: 100%;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
@@ -333,13 +608,38 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 
 .track-info__body {
   display: flex;
-  gap: 24px;
+  gap: 20px;
+
+  .track-info__left {
+    display: flex;
+    flex-direction: column;
+    width: 220px;
+
+    .track-info__info-container {
+      font-size: 12px;
+      margin-top: 10px;
+
+      >section {
+        margin: 4px 0;
+        display: grid;
+        grid-template-columns: 70px 1fr;
+        align-items: grid-start;
+
+        >span {
+          user-select: auto;
+          -webkit-user-select: auto;
+        }
+      }
+    }
+  }
 }
 
 .track-info__cover {
+  position: relative;
   display: flex;
-  width: 180px;
+  width: 220px;
   height: 180px;
+  margin: 0 auto;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -348,9 +648,83 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
   background: rgba(255, 255, 255, 0.07);
 }
 
+/* hover 操作层：底部居中 删除/修改 两个圆形按钮（对齐截图） */
+.track-info__cover-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  opacity: 0;
+  transition: opacity 0.18s;
+
+  .cover-btn {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+.track-info__cover:hover .track-info__cover-actions {
+  opacity: 1;
+}
+
+.cover-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(20, 20, 22, 0.78);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.15s;
+}
+
+.cover-btn:hover:not(:disabled) {
+  background: rgba(20, 20, 22, 0.95);
+}
+
+.cover-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.cover-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cover-btn :deep(svg) {
+  width: 18px;
+  height: 18px;
+}
+
+/* 封面上传/删除中：遮罩 + 转圈 */
+.track-info__cover-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* 系统文件选择窗口的隐藏触发器 */
+.track-info__cover-file {
+  display: none;
+}
+
 .track-info__cover img {
-  width: 100%;
-  height: 100%;
+  width: 180px;
+  height: 180px;
   object-fit: cover;
 }
 
@@ -368,64 +742,117 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown))
 .track-info__main {
   display: flex;
   min-width: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.track-info__head {
-  padding-bottom: 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.track-info__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 24px;
-  color: rgba(255, 255, 255, 0.95);
-}
-
-.track-info__artists {
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.track-info__rows {
-  margin: 0;
-  padding: 14px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.track-info__row {
-  display: flex;
-  gap: 16px;
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.track-info__row dt {
+  /* 右侧表单固定 400px（左列 220 + 间距 20 + 内边距 52 ≈ 弹窗 700） */
   flex: none;
-  width: 72px;
-  color: rgba(255, 255, 255, 0.45);
+  width: 400px;
+  flex-direction: column;
 }
 
-.track-info__row dd {
-  margin: 0;
-  min-width: 0;
-  flex: 1;
-  word-break: break-all;
-  color: rgba(255, 255, 255, 0.9);
+/* ==================== 右侧可编辑表单（分组面板，对齐原版截图） ==================== */
+.mi-group {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 0 14px;
 }
 
-.track-info__empty {
+.mi-group+.mi-group {
+  margin-top: 12px;
+}
+
+.mi-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+}
+
+.mi-row+.mi-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.mi-label {
+  flex: none;
+  width: 64px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.mi-control {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* 值右对齐的无边框输入（对齐截图：黄昏 / Transfer / 2000 靠右） */
+.mi-input {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.mi-input::placeholder {
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.mi-input:disabled {
+  color: rgba(255, 255, 255, 0.75);
+  cursor: default;
+}
+
+/* 底部按钮（右对齐双胶囊，对齐截图 取消/保存） */
+.track-info__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  margin-top: 22px;
+}
+
+.fbtn {
+  min-width: 160px;
+  height: 42px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 0.18s, transform 0.16s, opacity 0.18s;
+}
+
+.fbtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fbtn:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.fbtn--secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.fbtn--secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.fbtn--primary {
+  background: var(--ds-accent-red);
+  color: #fff;
+}
+
+.fbtn--primary:hover:not(:disabled) {
+  background: var(--ds-accent-red-hover);
 }
 
 .track-info__state {
