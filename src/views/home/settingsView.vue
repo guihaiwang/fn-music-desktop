@@ -262,17 +262,6 @@
                             </div>
                             <div class="row__value row__value--path">{{ auth.serverUrl || '-' }}</div>
                         </div>
-                        <!-- Windows 兼容渲染模式：显卡驱动异常导致歌词层模糊/背景异常时的软件渲染开关 -->
-                        <div class="row" v-if="isWindows">
-                            <div class="row__info">
-                                <div class="row__title">兼容渲染模式</div>
-                                <div class="row__desc">部分 Win10 显卡驱动异常会导致歌词层模糊/背景渲染异常，开启后禁用 GPU 加速（软件渲染），重启应用生效</div>
-                            </div>
-                            <button type="button" class="ds-pill" :disabled="compatBusy"
-                                @click="toggleCompatRenderer">
-                                {{ compatRenderer ? '已开启' : '已关闭' }}
-                            </button>
-                        </div>
 
                         <!-- 外部链接：两行设置项，行间分隔线；右侧为带外链图标的按钮 -->
                         <div class="links">
@@ -316,8 +305,7 @@
                                 <span class="field__label">目录路径</span>
                                 <!-- 编辑模式禁止修改路径：仅展示；仅新建时可点击选择 -->
                                 <button type="button" class="input path-input" :class="{ 'is-static': !!libForm.guid }"
-                                    :title="libForm.guid ? '音乐库创建后不可修改路径' : '点击选择文件夹'"
-                                    @click="openFolderPicker">
+                                    :title="libForm.guid ? '音乐库创建后不可修改路径' : '点击选择文件夹'" @click="openFolderPicker">
                                     <span class="path-input__icon" v-html="FolderLineIcon"></span>
                                     <span class="path-input__text" :class="{ 'is-placeholder': !libForm.path }">
                                         {{ libPathDisplay || '请选择音乐文件夹' }}
@@ -400,8 +388,8 @@
         <ChangePasswordDialog :open="showPasswordDialog" @close="showPasswordDialog = false" />
 
         <!-- 选择音乐文件夹弹窗（音乐库表单「目录路径」点击后打开） -->
-        <FolderPickerDialog :open="showFolderPicker" :initial-path="libForm.path"
-            :disabled-paths="pickerDisabledPaths" @select="onFolderPicked" @close="showFolderPicker = false" />
+        <FolderPickerDialog :open="showFolderPicker" :initial-path="libForm.path" :disabled-paths="pickerDisabledPaths"
+            @select="onFolderPicked" @close="showFolderPicker = false" />
     </div>
 </template>
 
@@ -422,7 +410,6 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { platform } from '@tauri-apps/plugin-os'
 import { getVersion } from '@tauri-apps/api/app'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { appCenterApi, settingsApi, sharedLibraryApi, userApi } from '../../api/music'
@@ -1083,39 +1070,6 @@ async function loadAbout(): Promise<void> {
         appVersion.value = await getVersion()
     } catch {
         appVersion.value = ''
-    }
-    void loadCompatRenderer()
-}
-
-/* ==================== Windows 兼容渲染模式（软件渲染开关） ==================== */
-/** 当前平台是否为 Windows（该开关仅 Windows 下显示） */
-const isWindows = computed(() => platform() === 'windows')
-
-const compatRenderer = ref(false)
-const compatBusy = ref(false)
-
-/** 读取兼容渲染模式开关状态（标记文件由 Rust 侧维护） */
-async function loadCompatRenderer(): Promise<void> {
-    try {
-        compatRenderer.value = await invoke<boolean>('compat_renderer_get')
-    } catch {
-        compatRenderer.value = false
-    }
-}
-
-/** 切换兼容渲染模式：写/删标记文件，重启应用后 Rust 启动时应用（禁用 GPU 加速） */
-async function toggleCompatRenderer(): Promise<void> {
-    if (compatBusy.value) return
-    compatBusy.value = true
-    try {
-        const next = !compatRenderer.value
-        await invoke('compat_renderer_set', { enabled: next })
-        compatRenderer.value = next
-        message.success(next ? '兼容渲染模式已开启，重启应用后生效' : '兼容渲染模式已关闭，重启应用后生效')
-    } catch (e) {
-        message.error(e instanceof Error ? e.message : '设置兼容渲染模式失败')
-    } finally {
-        compatBusy.value = false
     }
 }
 

@@ -26,67 +26,8 @@ pub mod task_poll;
 /// 浏览器 UA 伪装（fn Connect 入口/nginx 对无 UA 客户端可能拒绝）
 pub const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0";
 
-/// 兼容渲染模式标记文件名（位于应用配置目录，Windows 即 %APPDATA%/<identifier>/，
-/// identifier 见 tauri.conf.json，与 Tauri app_config_dir 的路径规则保持一致）
-const COMPAT_RENDERER_FLAG: &str = "compat-renderer";
-
-/// Windows 兼容渲染模式：启动最早期读取标记文件，存在则禁用 GPU 加速
-/// （WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu，WebView2 走软件渲染）。
-/// 用于个别显卡驱动异常的 Win10 系统修复 backdrop-filter 等合成渲染失效问题，
-/// 重启应用生效。必须在任何 webview 创建之前调用（WebView2 Environment
-/// 创建时读取该环境变量，晚于窗口创建设置无效）。
-#[cfg(target_os = "windows")]
-fn apply_compat_renderer_mode() {
-    let Ok(appdata) = std::env::var("APPDATA") else {
-        return;
-    };
-    let flag = std::path::Path::new(&appdata)
-        .join("com.foolin.fn-music")
-        .join(COMPAT_RENDERER_FLAG);
-    if flag.is_file() {
-        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
-        eprintln!("[compat] 兼容渲染模式已开启：WebView2 禁用 GPU 加速（软件渲染）");
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn apply_compat_renderer_mode() {}
-
-/// 读取兼容渲染模式开关状态
-#[tauri::command]
-fn compat_renderer_get(app: tauri::AppHandle) -> Result<bool, String> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("无法获取配置目录: {e}"))?;
-    Ok(dir.join(COMPAT_RENDERER_FLAG).is_file())
-}
-
-/// 设置兼容渲染模式开关（写/删标记文件，重启应用后生效）
-#[tauri::command]
-fn compat_renderer_set(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| format!("无法获取配置目录: {e}"))?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
-    let flag = dir.join(COMPAT_RENDERER_FLAG);
-    if enabled {
-        std::fs::write(&flag, b"1").map_err(|e| format!("写入标记失败: {e}"))?;
-    } else if let Err(e) = std::fs::remove_file(&flag) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            return Err(format!("删除标记失败: {e}"));
-        }
-    }
-    Ok(())
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 兼容渲染模式（Windows）：必须在 Builder / webview 创建之前应用环境变量
-    #[cfg(target_os = "windows")]
-    apply_compat_renderer_mode();
-
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         // 禁用 WebView 默认快捷键与右键菜单（v6 拦截清单：F5/Ctrl+R/F12/Ctrl+P/Ctrl+J/
@@ -305,8 +246,6 @@ pub fn run() {
             player::player_status,
             task_poll::task_watch_start,
             task_poll::task_watch_stop,
-            compat_renderer_get,
-            compat_renderer_set
         ])
         .run(tauri::generate_context!())
         .expect("运行tauri应用失败");
