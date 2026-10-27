@@ -66,17 +66,16 @@ jobs:
         fi
         echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
 
-        # 正则：^type(\(scope\))?:  严格匹配conventional commit头部
-        FEAT=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ feat(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ feat(\([^)]*\))?: /- /')
-        FIX=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ fix(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ fix(\([^)]*\))?: /- /')
-        DOCS=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ docs(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ docs(\([^)]*\))?: /- /')
-        REFACTOR=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ refactor(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ refactor(\([^)]*\))?: /- /')
-        PERF=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ perf(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ perf(\([^)]*\))?: /- /')
-        TEST=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ test(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ test(\([^)]*\))?: /- /')
-        STYLE=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ style(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ style(\([^)]*\))?: /- /')
-        CI=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ ci(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ ci(\([^)]*\))?: /- /')
-        CHORE=$(git log "${PREV_TAG}..HEAD" --oneline | grep -E '^[0-9a-f]+ chore(\([^)]*\))?:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ chore(\([^)]*\))?: /- /')
-        OTHER=$(git log "${PREV_TAG}..HEAD" --oneline | grep -vE '^[0-9a-f]+ (feat|fix|docs|refactor|perf|test|style|ci|chore)(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ /- /')
+        LOG_RAW=$(git log "${PREV_TAG}..HEAD" --oneline | grep -vE '^[0-9a-f]+ (ci|chore)(\([^)]*\))?:' || true)
+
+        FEAT=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ feat(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ feat(\([^)]*\))?: /- /')
+        FIX=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ fix(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ fix(\([^)]*\))?: /- /')
+        DOCS=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ docs(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ docs(\([^)]*\))?: /- /')
+        REFACTOR=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ refactor(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ refactor(\([^)]*\))?: /- /')
+        PERF=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ perf(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ perf(\([^)]*\))?: /- /')
+        TEST=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ test(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ test(\([^)]*\))?: /- /')
+        STYLE=$(echo "${LOG_RAW}" | grep -E '^[0-9a-f]+ style(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ style(\([^)]*\))?: /- /')
+        OTHER=$(echo "${LOG_RAW}" | grep -vE '^[0-9a-f]+ (feat|fix|docs|refactor|perf|test|style)(\([^)]*\))?:' || true | sed -E 's/^[0-9a-f]+ /- /')
 
         > changelog.md
         echo "## 更新日志" >> changelog.md
@@ -117,16 +116,6 @@ jobs:
           echo "${STYLE}" >> changelog.md
           echo "" >> changelog.md
         fi
-        if [ -n "${CI}" ]; then
-          echo "### 🤖 CI/构建" >> changelog.md
-          echo "${CI}" >> changelog.md
-          echo "" >> changelog.md
-        fi
-        if [ -n "${CHORE}" ]; then
-          echo "### 📦 杂项" >> changelog.md
-          echo "${CHORE}" >> changelog.md
-          echo "" >> changelog.md
-        fi
         if [ -n "${OTHER}" ]; then
           echo "### 🔧 其他" >> changelog.md
           echo "${OTHER}" >> changelog.md
@@ -134,7 +123,6 @@ jobs:
         fi
 
         cat changelog.md
-
         # 输出到output
         CHANGELOG=$(cat changelog.md)
         echo "changelog<<DELIMITER" >> "$GITHUB_OUTPUT"
