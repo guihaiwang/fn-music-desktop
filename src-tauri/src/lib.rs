@@ -49,9 +49,6 @@ pub fn run() {
         .plugin(tauri_plugin_os::init())
         // .plugin(tauri_plugin_media::init())
         .plugin(tauri_plugin_http::init())
-        // 窗口位置/尺寸记忆：必须在 setup 创建主窗口之前注册。
-        // 插件只在「窗口就绪」回调里恢复状态并开始跟踪移动/缩放，
-        // 晚于窗口创建注册会导致既不恢复也不记录（退出时写回的是空缓存）。
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let _ = app

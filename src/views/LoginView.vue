@@ -34,8 +34,6 @@ const TYPE_INTERVAL = 60 // ue：打字速度
 const INITIAL_DELAY = 900 // k：启动延迟
 const ICON_SHOW = 2400 // 图标动画展示时长
 const WORD_SWITCH_GAP = 200 // 轮换间隔
-const INTRO_EXIT_AT = 400
-const INTRO_DONE_AT = 600
 
 const scanFrames = import.meta.glob("../assets/scan-frames/*.svg", {
   eager: true,
@@ -43,10 +41,6 @@ const scanFrames = import.meta.glob("../assets/scan-frames/*.svg", {
   import: "default",
 }) as Record<string, string>
 const frameUrls = Array.from({ length: FRAME_COUNT }, (_, i) => scanFrames[`../assets/scan-frames/${i + 1}.svg`])
-
-/* ============ 原版 fe：开屏相位 entering → exiting(850ms) → done(1850ms) ============ */
-const introPhase = ref<"entering" | "exiting" | "done">("entering")
-let introTimers: number[] = []
 
 /* ============ 原版 de：打字机状态机 ============ */
 const tw = ref({ pre: `${PREFIX}${GENRES[0]}`, post: "", showCursor: false, iconFrame: 1 })
@@ -71,29 +65,27 @@ function startTypewriter() {
       }, FRAME_INTERVAL)
     }
   }
-  const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms))
-
-    ; (async () => {
-      await sleep(INITIAL_DELAY)
-      for (; ;) {
-        const cur = `${PREFIX}${GENRES[word]}`
-        const next = `${PREFIX}${GENRES[(word + 1) % GENRES.length]}`
-        tw.value = { pre: cur, post: "", showCursor: false, iconFrame: frame }
-        await sleep(WORD_HOLD)
-        startFrames()
-        await sleep(ICON_SHOW)
-        stopFrames()
-        const max = Math.max(cur.length, next.length)
-        for (let i = 0; i <= max; i++) {
-          tw.value = { pre: next.slice(0, i), post: cur.slice(i + 1), showCursor: i < max, iconFrame: frame }
-          await sleep(TYPE_INTERVAL)
-        }
-        stopFrames()
-        word = (word + 1) % GENRES.length
-        tw.value = { pre: next, post: "", showCursor: false, iconFrame: 1 }
-        await sleep(WORD_SWITCH_GAP)
+  const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms)); (async () => {
+    await sleep(INITIAL_DELAY)
+    for (; ;) {
+      const cur = `${PREFIX}${GENRES[word]}`
+      const next = `${PREFIX}${GENRES[(word + 1) % GENRES.length]}`
+      tw.value = { pre: cur, post: "", showCursor: false, iconFrame: frame }
+      await sleep(WORD_HOLD)
+      startFrames()
+      await sleep(ICON_SHOW)
+      stopFrames()
+      const max = Math.max(cur.length, next.length)
+      for (let i = 0; i <= max; i++) {
+        tw.value = { pre: next.slice(0, i), post: cur.slice(i + 1), showCursor: i < max, iconFrame: frame }
+        await sleep(TYPE_INTERVAL)
       }
-    })()
+      stopFrames()
+      word = (word + 1) % GENRES.length
+      tw.value = { pre: next, post: "", showCursor: false, iconFrame: 1 }
+      await sleep(WORD_SWITCH_GAP)
+    }
+  })()
 }
 
 /* ============ 登录状态 ============ */
@@ -402,9 +394,7 @@ async function handleSsoCode(code: string) {
 }
 
 onMounted(async () => {
-  // 首次使用没有历史地址时不探测，避免误弹「请输入服务器地址」
   if (serverInput.value.trim()) void checkServer()
-  // SSO 事件仅在 Tauri 环境可用；纯浏览器预览（vite dev 直开）时忽略
   try {
     unlistenSso = await listen<string>("sso:code", (event) => {
       void handleSsoCode(event.payload)
@@ -417,42 +407,24 @@ onMounted(async () => {
     unlistenSso = null
     unlistenSsoClosed = null
   }
-
-  // 开屏相位（原版 fe）
-  introTimers = [
-    window.setTimeout(() => (introPhase.value = "exiting"), INTRO_EXIT_AT),
-    window.setTimeout(() => (introPhase.value = "done"), INTRO_DONE_AT),
-  ]
-  // 打字机（原版 de：isPageReady 后启动）
-  const readyTimer = window.setTimeout(() => startTypewriter(), INTRO_DONE_AT)
-  introTimers.push(readyTimer)
+  startTypewriter()
 })
 
 onUnmounted(() => {
   unlistenSso?.()
   unlistenSsoClosed?.()
-  introTimers.forEach((t) => window.clearTimeout(t))
   if (frameTimer !== null) window.clearInterval(frameTimer)
 })
 </script>
 
 <template>
   <!-- DOM 结构对齐原版 /login（1bc04 chunk 的 sL 组件树） -->
-  <div class="auth-page semi-always-dark" :class="{ 'auth-page--ready': introPhase === 'done' }">
+  <div class="auth-page semi-always-dark auth-page--ready">
     <!-- 开屏动画（原版 rI）：ripple + 唱片 -->
-    <div v-if="introPhase !== 'done'" class="auth-intro" :class="`auth-intro--${introPhase}`" aria-hidden="true">
-      <div class="auth-intro__ripple">
-        <span />
-        <span />
-        <span />
-      </div>
-      <div class="auth-intro__content" :class="introPhase === 'entering' ? 'is-in' : 'is-out'">
-        <div class="auth-intro__disc-wrap">
-          <span class="auth-intro__disc-frame">
-            <img class="auth-intro__disc" :src="introDiscUrl" alt="" />
-          </span>
-        </div>
-      </div>
+    <div class="auth-intro__content">
+      <span class="auth-intro__disc-frame">
+        <img class="auth-intro__disc" :src="introDiscUrl" alt="" />
+      </span>
     </div>
 
     <!-- WebGL 背景（原版 _I） -->
@@ -551,7 +523,7 @@ onUnmounted(() => {
                   使用 NAS 登录
                 </button>
                 <button class="auth-button auth-button--primary" type="submit" :disabled="submitting || resolving">
-                  {{ submitting ? "登录中..." : "登录" }}
+                  {{ submitting ? "登录中..." : "登录" }} {{ resolving }}
                 </button>
               </div>
             </form>
