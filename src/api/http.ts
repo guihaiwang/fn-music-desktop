@@ -33,6 +33,11 @@ export interface RequestOptions {
    * 本地残留的过期 token 若被带到登录请求，服务端会先校验 Cookie 并直接返回 120001。
    */
   skipAuth?: boolean
+  /**
+   * 传输失败时不退避重试。
+   * 登录页探测服务器需要快速失败并切换下一个候选，重试会把一次探测放大成多个请求。
+   */
+  noRetry?: boolean
 }
 
 function normalizeServer(url: string): string {
@@ -138,7 +143,12 @@ async function rustRequest(url: string, init: RequestInit, timeoutMs: number): P
  * 2) 失败或 FormData 时退回 plugin-http（带退避重试 + Rust 侧解析预热）。
  * 非传输层错误（如 HTTP 状态异常）不重试，直接抛出。
  */
-async function sendWithRetry(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+async function sendWithRetry(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  noRetry = false,
+): Promise<Response> {
   let lastErr: unknown
   let lastMsg = ""
   if (!(init.body instanceof FormData)) {
@@ -147,6 +157,18 @@ async function sendWithRetry(url: string, init: RequestInit, timeoutMs: number):
     } catch (e) {
       lastErr = e
       lastMsg = e instanceof Error ? e.message : String(e)
+    }
+  }
+  // 快速失败模式：只补一次 plugin-http 尝试（保留自签证书兜底），不做退避重试
+  if (noRetry) {
+    try {
+      return await fetch(url, {
+        ...init,
+        connectTimeout: timeoutMs,
+        danger: { acceptInvalidCerts: true, acceptInvalidHostnames: true },
+      })
+    } catch (e) {
+      throw (e ?? lastErr)
     }
   }
   const backoff = [800, 2000]
@@ -223,6 +245,7 @@ export async function apiRequest<T>(
               : JSON.stringify(body),
       },
       opts.timeoutMs ?? 8000,
+      opts.noRetry ?? false,
     )
   } catch (e) {
     // 纯浏览器预览（无 Tauri runtime）时 plugin-http 不可用

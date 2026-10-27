@@ -7,6 +7,7 @@ import { useAuthStore } from "../stores/auth"
 import { authLogin, buildNasOauthUrl, getCurrentUser, getSysConfig, passwordLogin } from "../api/auth"
 import { ApiError } from "../api/http"
 import type { LoginResult } from "../api/types"
+import type { SysConfig } from "../api/models"
 import { getDeviceId } from "../utils/device"
 import {
   buildDirectUrl,
@@ -119,6 +120,10 @@ let unlistenSso: UnlistenFn | null = null
 let unlistenSsoClosed: UnlistenFn | null = null
 /** 进行中的服务器解析任务：失焦校验与登录提交并发时复用同一次探测 */
 let resolveTask: Promise<boolean> | null = null
+/** 最近一次成功的 /sys/config 探测结果：短期互用于失焦、提交和 SSO 授权，避免重复请求 */
+let lastProbe: { url: string; cfg: SysConfig; at: number } | null = null
+/** 探测结果复用窗口（毫秒） */
+const PROBE_TTL_MS = 30_000
 
 /**
  * 「使用https安全登录」切换：记忆选择，地址框只保留去协议的纯文本。
@@ -222,6 +227,11 @@ async function doPrepareServer(): Promise<boolean> {
       candidates = [buildDirectUrl(normalized, useHttps.value)]
     }
 
+    // FN ID：优先探测上次成功的地址，减少不可达候选的请求
+    if (source === "fnid" && lastProbe && candidates.includes(lastProbe.url)) {
+      candidates = [lastProbe.url, ...candidates.filter((u) => u !== lastProbe?.url)]
+    }
+
     // FN ID：解析出候选后先落盘，保证即使全部候选暂时不可达也保留解析结果
     if (source === "fnid" && fnId && candidates.length > 0) {
       const draft = makeServerConfig(fnId, candidates[0], "fnid", savedDisplay?.name)
@@ -230,33 +240,46 @@ async function doPrepareServer(): Promise<boolean> {
       saveServerConfig(draft)
     }
 
+    /** 探测成功 / 命中缓存后的统一收尾：写入实际请求地址、名称与本地连接信息 */
+    const applyResult = (url: string, cfg: SysConfig): true => {
+      auth.setServer(url)
+      auth.setServerName(cfg.serverName || "")
+      // 表单显示值保持不变：去协议文本 / FN ID / 发现设备名称
+      serverInput.value = display
+      const config = makeServerConfig(
+        display,
+        url,
+        source,
+        source === "discovery" ? (savedDisplay?.name || cfg.serverName) : cfg.serverName,
+      )
+      if (source === "fnid") {
+        // FN ID 额外保存解析结果（host/port 已在 config 中，candidates 保留全部公网候选）
+        config.fnId = fnId
+        config.candidates = candidates
+      }
+      saveServerConfig(config)
+      return true
+    }
+
+    // 30 秒内已探测成功过的地址：直接复用结果，跳过网络请求
+    if (lastProbe && Date.now() - lastProbe.at < PROBE_TTL_MS && candidates.includes(lastProbe.url)) {
+      return applyResult(lastProbe.url, lastProbe.cfg)
+    }
+
     let lastError: unknown = null
     for (const url of candidates) {
       auth.setServer(url)
       try {
-        // 单个候选只等 4s：IPv6 不可达时不能长时间卡住后续候选
-        const cfg = await getSysConfig(4000)
-        auth.setServerName(cfg.serverName || "")
-        // 表单显示值保持不变：去协议文本 / FN ID / 发现设备名称
-        serverInput.value = display
-        const config = makeServerConfig(
-          display,
-          url,
-          source,
-          source === "discovery" ? (savedDisplay?.name || cfg.serverName) : cfg.serverName,
-        )
-        if (source === "fnid") {
-          // FN ID 额外保存解析结果（host/port 已在 config 中，candidates 保留全部公网候选）
-          config.fnId = fnId
-          config.candidates = candidates
-        }
-        saveServerConfig(config)
-        return true
+        // 单个候选只等 4s 且不重试：快速失败后立刻尝试下一个候选
+        const cfg = await getSysConfig(4000, true)
+        lastProbe = { url, cfg, at: Date.now() }
+        return applyResult(url, cfg)
       } catch (e) {
         lastError = e
       }
     }
-    // 全部候选不可用：恢复原地址，避免把连不上的地址留在本地配置里
+    // 全部候选不可用：清除探测缓存并恢复原地址，避免把连不上的地址留在本地配置里
+    lastProbe = null
     auth.setServer(previous)
     throw lastError ?? new Error("无法连接到服务器")
   } catch (e) {
@@ -311,14 +334,7 @@ async function completeLogin(result: LoginResult) {
     throw new Error("登录响应异常：未返回 userToken")
   }
   auth.setSession(result.userToken, result.user)
-  void (async () => {
-    try {
-      const cfg = await getSysConfig()
-      auth.setServerName(cfg.serverName || "")
-    } catch {
-      /* 拉取失败保留既有缓存，不影响登录 */
-    }
-  })()
+  // serverName 已在 prepareServer 探测 /sys/config 时写入，这里不再重复请求
   try {
     const me = await getCurrentUser()
     if (me) auth.setSession(result.userToken, me)
@@ -361,7 +377,8 @@ async function startNasLogin() {
   submitting.value = true
   try {
     if (!(await prepareServer())) return
-    const url = await buildNasOauthUrl()
+    // 复用探测阶段拿到的 SysConfig（clientId / nasOAuth.url），避免再请求一次 /sys/config
+    const url = await buildNasOauthUrl(lastProbe?.cfg)
     await invoke("open_sso_login", { url })
     ssoWaiting.value = true
   } catch (e) {
@@ -394,7 +411,8 @@ async function handleSsoCode(code: string) {
 }
 
 onMounted(async () => {
-  if (serverInput.value.trim()) void checkServer()
+  // 不在这里自动探测：地址直接沿用本地保存的连接信息，等用户失焦或提交时再验证，
+  // 避免每次打开登录页都产生一次 /sys/config 请求
   try {
     unlistenSso = await listen<string>("sso:code", (event) => {
       void handleSsoCode(event.payload)

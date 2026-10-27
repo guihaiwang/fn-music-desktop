@@ -109,6 +109,7 @@ input:where([type=button]),
 input:where([type=reset]),
 input:where([type=submit]) {
     -webkit-appearance: button;
+    appearance: button;
     background-color: #0000;
     background-image: none
 }
@@ -135,6 +136,7 @@ progress {
 
 [type=search] {
     -webkit-appearance: textfield;
+    appearance: textfield;
     outline-offset: -2px
 }
 
@@ -447,6 +449,7 @@ body {
     height: 64px;
     color: var(--auth-text-primary);
     -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
     border: 1px solid #0000;
     border-radius: 16px;
     outline: none;
@@ -595,7 +598,8 @@ body {
 .auth-button--secondary {
     background: var(--auth-surface);
     color: var(--auth-text-primary);
-    -webkit-backdrop-filter: blur(12px)
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
 }
 
 .auth-button--secondary:hover:not(:disabled) {
@@ -615,6 +619,7 @@ body {
     z-index: 120;
     background: color-mix(in srgb, #000000b3 42%, transparent);
     -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
     justify-content: center;
     align-items: center;
     padding: 24px;
