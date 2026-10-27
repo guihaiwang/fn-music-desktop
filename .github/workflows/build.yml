@@ -80,8 +80,13 @@ jobs:
       shell: bash
       run: |
         # 获取最新版本tag，前缀 fn-music-desktop-v
-        PREV_TAG=$(git tag --sort=-v:refname | grep -E '^fn-music-desktop-v[0-9]' | head -1) if [ -z "$PREV_TAG" ]; then PREV_TAG=$(git rev-list --max-parents=0 HEAD) fi echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
-        ## 更新日志
+        PREV_TAG=$(git tag --sort=-v:refname | grep -E '^fn-music-desktop-v[0-9]' | head -1)
+        if [ -z "$PREV_TAG" ]; then
+          PREV_TAG=$(git rev-list --max-parents=0 HEAD)
+        fi
+        echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
+
+        # 构造更新日志
         {
           echo "## 更新日志"
           echo ""
@@ -97,9 +102,10 @@ jobs:
           echo "### 🔧 其他"
           git log "${PREV_TAG}..HEAD" --oneline | grep -vE 'feat:|fix:|docs:' | sed -E 's/^[0-9a-f]+ //; s/^/- /'
         } > changelog.md
+
         cat changelog.md
 
-        # 正确多行输出到output（官方推荐写法，不会乱码）
+        # 多行输出
         CHANGELOG=$(cat changelog.md)
         echo "changelog<<DELIMITER" >> "$GITHUB_OUTPUT"
         echo "${CHANGELOG}" >> "$GITHUB_OUTPUT"
