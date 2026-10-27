@@ -55,57 +55,52 @@ jobs:
     - name: install frontend dependencies
       run: pnpm install # 根据你使用的，将此更改为 npm、pnpm 或 bun.
 
-    # - name: Build changelog
-    #   id: changelog_step
-    #   uses: mikepenz/release-changelog-builder-action@v6
-    #   with:
-    #     fetchPullRequests: false
-    #     failOnError: false
-    #     fetchAdditionalTags: true
-    #     configuration: |
-    #       {
-    #         "tagPrefix": "fn-music-desktop-v",
-    #         "categories": [
-    #           {"title": "✨ 新增", "labels": ["feat"]},
-    #           {"title": "🐛 修复", "labels": ["fix"]},
-    #           {"title": "📚 文档", "labels": ["docs"]},
-    #           {"title": "🔧 其他", "labels": ["refactor", "chore"]}
-    #         ]
-    #       }
-    #   env:
-    #     GITHUB_TOKEN: ${{ secrets.MY_PAT }}
-
     - name: Generate changelog
       id: changelog_step
       shell: bash
       run: |
-        # 获取最新版本tag，前缀 fn-music-desktop-v
+        # 获取上一个版本tag
         PREV_TAG=$(git tag --sort=-v:refname | grep -E '^fn-music-desktop-v[0-9]' | head -1)
         if [ -z "$PREV_TAG" ]; then
           PREV_TAG=$(git rev-list --max-parents=0 HEAD)
         fi
         echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
 
-        # 构造更新日志，grep找不到内容不报错（|| true）
-        {
-          echo "## 更新日志"
-          echo ""
-          echo "### ✨ 新增"
-          git log "${PREV_TAG}..HEAD" --oneline | grep 'feat:' || true | sed -E 's/^[0-9a-f]+ //; s/feat: /- /'
-          echo ""
-          echo "### 🐛 修复"
-          git log "${PREV_TAG}..HEAD" --oneline | grep 'fix:' || true | sed -E 's/^[0-9a-f]+ //; s/fix: /- /'
-          echo ""
-          echo "### 📚 文档"
-          git log "${PREV_TAG}..HEAD" --oneline | grep 'docs:' || true | sed -E 's/^[0-9a-f]+ //; s/docs: /- /'
-          echo ""
-          echo "### 🔧 其他"
-          git log "${PREV_TAG}..HEAD" --oneline | grep -vE 'feat:|fix:|docs:' || true | sed -E 's/^[0-9a-f]+ //; s/^/- /'
-        } > changelog.md
+        # 提取各类提交，过滤 chore: release
+        FEAT=$(git log "${PREV_TAG}..HEAD" --oneline | grep 'feat:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ //; s/feat: /- /')
+        FIX=$(git log "${PREV_TAG}..HEAD" --oneline | grep 'fix:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ //; s/fix: /- /')
+        DOCS=$(git log "${PREV_TAG}..HEAD" --oneline | grep 'docs:' | grep -v 'chore: release' || true | sed -E 's/^[0-9a-f]+ //; s/docs: /- /')
+        OTHER=$(git log "${PREV_TAG}..HEAD" --oneline | grep -vE 'feat:|fix:|docs:|chore: release' || true | sed -E 's/^[0-9a-f]+ //; s/^/- /')
+
+        > changelog.md
+        echo "## 更新日志" >> changelog.md
+        echo "" >> changelog.md
+
+        # 有内容才输出分类标题
+        if [ -n "${FEAT}" ]; then
+          echo "### ✨ 新增" >> changelog.md
+          echo "${FEAT}" >> changelog.md
+          echo "" >> changelog.md
+        fi
+        if [ -n "${FIX}" ]; then
+          echo "### 🐛 修复" >> changelog.md
+          echo "${FIX}" >> changelog.md
+          echo "" >> changelog.md
+        fi
+        if [ -n "${DOCS}" ]; then
+          echo "### 📚 文档" >> changelog.md
+          echo "${DOCS}" >> changelog.md
+          echo "" >> changelog.md
+        fi
+        if [ -n "${OTHER}" ]; then
+          echo "### 🔧 其他" >> changelog.md
+          echo "${OTHER}" >> changelog.md
+          echo "" >> changelog.md
+        fi
 
         cat changelog.md
 
-        # 多行输出
+        # 输出到output
         CHANGELOG=$(cat changelog.md)
         echo "changelog<<DELIMITER" >> "$GITHUB_OUTPUT"
         echo "${CHANGELOG}" >> "$GITHUB_OUTPUT"
