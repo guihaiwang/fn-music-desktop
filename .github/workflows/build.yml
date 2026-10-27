@@ -55,25 +55,55 @@ jobs:
     - name: install frontend dependencies
       run: pnpm install # 根据你使用的，将此更改为 npm、pnpm 或 bun.
 
-    - name: Build changelog
+    # - name: Build changelog
+    #   id: changelog_step
+    #   uses: mikepenz/release-changelog-builder-action@v6
+    #   with:
+    #     fetchPullRequests: false
+    #     failOnError: false
+    #     fetchAdditionalTags: true
+    #     configuration: |
+    #       {
+    #         "tagPrefix": "fn-music-desktop-v",
+    #         "categories": [
+    #           {"title": "✨ 新增", "labels": ["feat"]},
+    #           {"title": "🐛 修复", "labels": ["fix"]},
+    #           {"title": "📚 文档", "labels": ["docs"]},
+    #           {"title": "🔧 其他", "labels": ["refactor", "chore"]}
+    #         ]
+    #       }
+    #   env:
+    #     GITHUB_TOKEN: ${{ secrets.MY_PAT }}
+
+    - name: Generate changelog
       id: changelog_step
-      uses: mikepenz/release-changelog-builder-action@v6
-      with:
-        fetchPullRequests: false
-        failOnError: false
-        fetchAdditionalTags: true
-        configuration: |
-          {
-            "tagPrefix": "fn-music-desktop-v",
-            "categories": [
-              {"title": "✨ 新增", "labels": ["feat"]},
-              {"title": "🐛 修复", "labels": ["fix"]},
-              {"title": "📚 文档", "labels": ["docs"]},
-              {"title": "🔧 其他", "labels": ["refactor", "chore"]}
-            ]
-          }
-      env:
-        GITHUB_TOKEN: ${{ secrets.MY_PAT }}
+      shell: bash
+      run: |
+        # 获取最新版本tag，前缀 fn-music-desktop-v
+        PREV_TAG=$(git tag --sort=-v:refname | grep -E '^fn-music-desktop-v[0-9]' | head -1) if [ -z "$PREV_TAG" ]; then PREV_TAG=$(git rev-list --max-parents=0 HEAD) fi echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
+        ## 更新日志
+        {
+          echo "## 更新日志"
+          echo ""
+          echo "### ✨ 新增"
+          git log "${PREV_TAG}..HEAD" --oneline | grep 'feat:' | sed -E 's/^[0-9a-f]+ //; s/feat: /- /'
+          echo ""
+          echo "### 🐛 修复"
+          git log "${PREV_TAG}..HEAD" --oneline | grep 'fix:' | sed -E 's/^[0-9a-f]+ //; s/fix: /- /'
+          echo ""
+          echo "### 📚 文档"
+          git log "${PREV_TAG}..HEAD" --oneline | grep 'docs:' | sed -E 's/^[0-9a-f]+ //; s/docs: /- /'
+          echo ""
+          echo "### 🔧 其他"
+          git log "${PREV_TAG}..HEAD" --oneline | grep -vE 'feat:|fix:|docs:' | sed -E 's/^[0-9a-f]+ //; s/^/- /'
+        } > changelog.md
+        cat changelog.md
+
+        # 正确多行输出到output（官方推荐写法，不会乱码）
+        CHANGELOG=$(cat changelog.md)
+        echo "changelog<<DELIMITER" >> "$GITHUB_OUTPUT"
+        echo "${CHANGELOG}" >> "$GITHUB_OUTPUT"
+        echo "DELIMITER" >> "$GITHUB_OUTPUT"
 
     - uses: tauri-apps/tauri-action@v1
       env:
