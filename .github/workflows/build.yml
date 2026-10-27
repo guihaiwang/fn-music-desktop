@@ -26,7 +26,7 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: setup node
       uses: actions/setup-node@v4
@@ -52,6 +52,23 @@ jobs:
     - name: install frontend dependencies
       run: pnpm install # 根据你使用的，将此更改为 npm、pnpm 或 bun.
 
+    - name: Build changelog
+      id: changelog_step
+      uses: mikepenz/release-changelog-builder-action@v6
+      with:
+        configuration: |
+          {
+            "tagPrefix": "fn-music-desktop-v",
+            "categories": [
+              {"title": "✨ 新增", "labels": ["feat"]},
+              {"title": "🐛 修复", "labels": ["fix"]},
+              {"title": "📚 文档", "labels": ["docs"]},
+              {"title": "🔧 其他", "labels": ["refactor", "chore"]}
+            ]
+          }
+      env:
+        GITHUB_TOKEN: ${{ secrets.MY_PAT }}
+
     - uses: tauri-apps/tauri-action@v1
       env:
         GITHUB_TOKEN: ${{ secrets.MY_PAT }}
@@ -59,9 +76,7 @@ jobs:
       with:
         tagName: fn-music-desktop-v__VERSION__ # 该操作会自动将 VERSION 替换为应用版本.
         releaseName: 'fn-music-desktop v__VERSION__'
-        releaseBody: |
-          ## 更新内容
-          ${{ github.event.head_commit.message }}
+        releaseBody: ${{ steps.changelog_step.outputs.changelog }}
         releaseDraft: false
         prerelease: false
         args: ${{ matrix.args }}
