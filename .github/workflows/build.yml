@@ -146,7 +146,7 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.MY_PAT }}
         TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       with:
-        tagName: fn-music-desktop-v__VERSION__ # 该操作会自动将 VERSION 替换为应用版本.
+        tagName: v__VERSION__ # 该操作会自动将 VERSION 替换为应用版本.
         releaseName: 'fn-music-desktop v__VERSION__'
         releaseBody: ${{ steps.changelog_step.outputs.changelog }}
         releaseDraft: false
