@@ -86,21 +86,21 @@ jobs:
         fi
         echo "PREV_TAG=${PREV_TAG}" >> "$GITHUB_ENV"
 
-        # 构造更新日志
+        # 构造更新日志，grep找不到内容不报错（|| true）
         {
           echo "## 更新日志"
           echo ""
           echo "### ✨ 新增"
-          git log "${PREV_TAG}..HEAD" --oneline | grep 'feat:' | sed -E 's/^[0-9a-f]+ //; s/feat: /- /'
+          git log "${PREV_TAG}..HEAD" --oneline | grep 'feat:' || true | sed -E 's/^[0-9a-f]+ //; s/feat: /- /'
           echo ""
           echo "### 🐛 修复"
-          git log "${PREV_TAG}..HEAD" --oneline | grep 'fix:' | sed -E 's/^[0-9a-f]+ //; s/fix: /- /'
+          git log "${PREV_TAG}..HEAD" --oneline | grep 'fix:' || true | sed -E 's/^[0-9a-f]+ //; s/fix: /- /'
           echo ""
           echo "### 📚 文档"
-          git log "${PREV_TAG}..HEAD" --oneline | grep 'docs:' | sed -E 's/^[0-9a-f]+ //; s/docs: /- /'
+          git log "${PREV_TAG}..HEAD" --oneline | grep 'docs:' || true | sed -E 's/^[0-9a-f]+ //; s/docs: /- /'
           echo ""
           echo "### 🔧 其他"
-          git log "${PREV_TAG}..HEAD" --oneline | grep -vE 'feat:|fix:|docs:' | sed -E 's/^[0-9a-f]+ //; s/^/- /'
+          git log "${PREV_TAG}..HEAD" --oneline | grep -vE 'feat:|fix:|docs:' || true | sed -E 's/^[0-9a-f]+ //; s/^/- /'
         } > changelog.md
 
         cat changelog.md
