@@ -59,6 +59,9 @@ jobs:
       id: changelog_step
       uses: mikepenz/release-changelog-builder-action@v6
       with:
+        fetchPullRequests: false
+        failOnError: false
+        fetchAdditionalTags: true
         configuration: |
           {
             "tagPrefix": "fn-music-desktop-v",
