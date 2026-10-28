@@ -236,7 +236,7 @@
                     <!-- ==================== 6. 关于 ==================== -->
                     <section v-if="active === 'about'" class="section">
                         <h2 class="section__title">关于</h2>
-                        <p class="section__desc">版本信息、当前连接与网络诊断。</p>
+                        <p class="section__desc">版本信息、当前连接服务器。</p>
 
                         <div class="row">
                             <div class="row__info">
@@ -284,6 +284,9 @@
                                 </button>
                             </div>
                         </div>
+
+                        <!-- 素材来源声明 -->
+                        <p class="about-note">本应用使用的图标、插图等素材资源来源于飞牛音乐，版权归原权利人所有。</p>
                     </section>
                 </div>
             </Scrollbar>
@@ -1323,6 +1326,15 @@ onMounted(() => {
     margin: 4px 0 0;
     font-size: 13px;
     color: rgba(255, 255, 255, 0.55);
+}
+
+/* 关于页底部素材来源声明 */
+.about-note {
+    margin: 0;
+    padding: 0 2px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, 0.4);
 }
 
 /* ==================== 设置项行 ==================== */
