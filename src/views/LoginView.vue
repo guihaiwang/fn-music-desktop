@@ -541,7 +541,7 @@ onUnmounted(() => {
                   使用 NAS 登录
                 </button>
                 <button class="auth-button auth-button--primary" type="submit" :disabled="submitting || resolving">
-                  {{ submitting ? "登录中..." : "登录" }} {{ resolving }}
+                  {{ submitting ? "登录中..." : "登录" }}
                 </button>
               </div>
             </form>

@@ -45,10 +45,13 @@ pub struct CacheStats {
     pub dir: String,
 }
 
-/// 缓存 key：guid + 扩展名 + 是否服务端转码
+/// 缓存 key：guid + 扩展名 + 是否服务端转码 + 格式版本
+/// v2：早期版本曾把「seek 后从中间分片开始」的残缺流写入缓存，版本号隔离旧文件
+/// v3：HLS 重组流新增帧级校验 + STREAMINFO 回填真实 total_samples；
+///     旧文件 total_samples=0（seek 校验失效）且可能含坏帧，一并作废
 pub fn cache_key(guid: &str, format: &str, transcoded: bool) -> String {
     format!(
-        "{}-{}-{}",
+        "{}-{}-{}-v3",
         sanitize(guid),
         sanitize(&format.to_lowercase()),
         if transcoded { "t" } else { "o" }

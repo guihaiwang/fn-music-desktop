@@ -14,6 +14,8 @@ export interface PlayerLoadTrack {
   guid: string
   /** audioSpec.format（小写扩展名），判定 ape 等冷门格式是否走服务端转码 */
   format?: string
+  /** 是否 CUE 虚拟曲目：整轨文件切分出的单曲，Rust 侧据此强制转码按 cue 切段 */
+  isCue?: boolean
   title?: string
   artist?: string
   album?: string

@@ -163,6 +163,15 @@ export const usePlayerStore = defineStore("player", () => {
     setPlayMode(PLAY_MODE_CYCLE[(i + 1) % PLAY_MODE_CYCLE.length])
   }
 
+  /** 从文件路径取扩展名（audioSpec.format 缺省时兜底，与原版 web 行为一致） */
+  function formatOfAudioSpec(t: Track): string {
+    const explicit = t.audioSpec?.format?.trim()
+    if (explicit) return explicit.toLowerCase()
+    const path = t.audioSpec?.path?.trim() ?? ""
+    const dot = path.lastIndexOf(".")
+    return dot > 0 ? path.slice(dot + 1).toLowerCase() : ""
+  }
+
   function trackMeta(t: Track) {
     return {
       guid: t.guid,
@@ -170,7 +179,9 @@ export const usePlayerStore = defineStore("player", () => {
       artist: (t.artists ?? []).map((a) => a.name).join(" / "),
       album: t.album?.name ?? "",
       coverId: t.coverId || t.album?.coverId || undefined,
-      format: t.audioSpec?.format ?? "",
+      format: formatOfAudioSpec(t),
+      // CUE 虚拟曲目：Rust 侧据此强制走服务端转码（整轨文件按 cue 切段）
+      isCue: t.isCue === true,
       durationMs: t.duration > 0 ? t.duration : undefined,
     }
   }
